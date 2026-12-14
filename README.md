@@ -313,13 +313,6 @@ Your task folder keeps **`answer.pptx`**, editable HTML sources, previews, and t
 </tr>
 <tr>
     <td align="center" style="word-wrap: break-word; width: 120.0; height: 120.0">
-        <a href=https://github.com/openaitx-system>
-            <img src=https://avatars.githubusercontent.com/u/215529505?v=4 width="80;"  alt=Open AI Tx/>
-            <br />
-            <sub style="font-size:14px"><b>Open AI Tx</b></sub>
-        </a>
-    </td>
-    <td align="center" style="word-wrap: break-word; width: 120.0; height: 120.0">
         <a href=https://github.com/haosenwang1018>
             <img src=https://avatars.githubusercontent.com/u/167664334?v=4 width="80;"  alt=Sense_wang/>
             <br />
@@ -347,8 +340,6 @@ Your task folder keeps **`answer.pptx`**, editable HTML sources, previews, and t
             <sub style="font-size:14px"><b>Zhenyu</b></sub>
         </a>
     </td>
-</tr>
-<tr>
     <td align="center" style="word-wrap: break-word; width: 120.0; height: 120.0">
         <a href=https://github.com/wangzh12023>
             <img src=https://avatars.githubusercontent.com/u/146173014?v=4 width="80;"  alt=Zihan Wang/>
