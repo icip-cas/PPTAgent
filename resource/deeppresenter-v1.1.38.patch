@@ -152,10 +152,10 @@ index 1861d48fc86fea3dfa03b36c38ac54a9eaff45f3..1765f4d809c11c6e32d6368d85ca90e3
 
  The service exposes the web UI on `http://localhost:7861`.
 diff --git a/deeppresenter/docker/Host.Dockerfile b/deeppresenter/docker/Host.Dockerfile
-index 9bd56c8145d8b8b7860375ebf5d70986d25f660c..d38a05bb10fc284bf645af160a3d9f0749ec2e2a 100644
+index 9bd56c8145d8b8b7860375ebf5d70986d25f660c..5a2752ba85ac1674f6c4dcae61ab2098825073a3 100644
 --- a/deeppresenter/docker/Host.Dockerfile
 +++ b/deeppresenter/docker/Host.Dockerfile
-@@ -53,8 +53,7 @@ WORKDIR /usr/src/pptagent
+@@ -53,26 +53,29 @@ WORKDIR /usr/src/pptagent
  COPY . .
 
  RUN npm install --prefix deeppresenter/html2pptx --ignore-scripts && \
@@ -165,13 +165,23 @@ index 9bd56c8145d8b8b7860375ebf5d70986d25f660c..d38a05bb10fc284bf645af160a3d9f07
 
  # Set environment variables
  ENV PATH="/opt/.venv/bin:${PATH}" \
-@@ -67,12 +66,14 @@ RUN uv venv --python 3.13 $VIRTUAL_ENV && \
+     PYTHONUNBUFFERED=1 \
++    UV_PYTHON_INSTALL_DIR="/opt/python" \
+     VIRTUAL_ENV="/opt/.venv" \
+     DEEPPRESENTER_WORKSPACE_BASE="/opt/workspace"
+
+-# Create Python virtual environment and install packages
+-RUN uv venv --python 3.13 $VIRTUAL_ENV && \
++# Keep the interpreter outside root's home so the node user can run the venv.
++# Python 3.12 has wheels for the project's NumPy 1.x constraint.
++RUN uv venv --python 3.12 $VIRTUAL_ENV && \
      uv pip install -e .
 
- # Install Python Playwright browser binaries used by deeppresenter runtime.
+-# Install Python Playwright browser binaries used by deeppresenter runtime.
 -RUN /opt/.venv/bin/playwright install chromium
 -RUN modelscope download --model forceless/fasttext-language-id
 -
++# Install PDF conversion tools and the Docker client.
  RUN apt install -y poppler-utils
  RUN apt install -y docker.io
 
@@ -357,7 +367,7 @@ index 40e233f9019341e6d11c1dfc063490584f958461..9c90b826a06453ec7fb3811399529c1e
 +            with zip_ref.open(member) as source, target.open("xb") as destination:
 +                shutil.copyfileobj(source, destination)
 diff --git a/deeppresenter/utils/webview.py b/deeppresenter/utils/webview.py
-index 3537f4dbb20598de8ea6d0a1d1f717eeaed3644c..5555e48997403384a646d559ad8a7159e7b7154a 100644
+index 3537f4dbb20598de8ea6d0a1d1f717eeaed3644c..dc9283c303fa8dea75646497734b3495f034b483 100644
 --- a/deeppresenter/utils/webview.py
 +++ b/deeppresenter/utils/webview.py
 @@ -23,7 +23,6 @@ from deeppresenter.utils.log import debug, error
@@ -383,6 +393,15 @@ index 3537f4dbb20598de8ea6d0a1d1f717eeaed3644c..5555e48997403384a646d559ad8a7159
          )
          await self.context.add_init_script(ANTI_DETECTION)
          self.page = await self.context.new_page()
+@@ -176,7 +174,7 @@ async def convert_html_to_pptx(
+         raise FileNotFoundError(f"html2pptx CLI not found at {SCRIPT_PATH}")
+
+     validate_only = output_pptx is None
+-    output_path = None if validate_only else Path(output_pptx)
++    output_path = None if validate_only else Path(output_pptx).absolute()
+
+     html_dir: Path | None = None
+     html_files: list[str] = []
 diff --git a/deeppresenter/utils/workspace.py b/deeppresenter/utils/workspace.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..311a3c1656f411387382d187196c68e1e29b5748
@@ -687,10 +706,10 @@ index 2e84ac39db2032f747aee5608698aed5ab5a042f..c70a29561511cd7e7a038bc96d2ffbf7
      hti.screenshot(
 diff --git a/tests/test_conversion.py b/tests/test_conversion.py
 new file mode 100644
-index 0000000000000000000000000000000000000000..ba33bfd610e1c16bb8f4eae04f50e375798e1f6d
+index 0000000000000000000000000000000000000000..3bd57702296ef38aad6578922b5a86a44b03ffcb
 --- /dev/null
 +++ b/tests/test_conversion.py
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,53 @@
 +from pathlib import Path
 +
 +import pytest
@@ -725,6 +744,25 @@ index 0000000000000000000000000000000000000000..ba33bfd610e1c16bb8f4eae04f50e375
 +        for index in range(count):
 +            assert (output / f"page{index}.md").read_text() == str(index)
 +    assert (output / "metadata.json").read_text() == "{}"
++
++
++@pytest.mark.asyncio
++async def test_pptx_output_relative_to_caller(tmp_path, monkeypatch):
++    from unittest.mock import AsyncMock
++
++    from deeppresenter.utils import webview
++
++    monkeypatch.chdir(tmp_path)
++    source = tmp_path / "slide.html"
++    source.write_text("<h1>Example</h1>")
++    process = AsyncMock(returncode=0)
++    process.communicate.return_value = (b"", b"")
++    launch = AsyncMock(return_value=process)
++    monkeypatch.setattr(webview.asyncio, "create_subprocess_exec", launch)
++    await webview.convert_html_to_pptx(source, "out/deck.pptx")
++    args = launch.await_args.args
++    assert args[args.index("--output") + 1] == str(tmp_path / "out/deck.pptx")
++    assert (tmp_path / "out").is_dir()
 diff --git a/tests/test_slide_inputs.py b/tests/test_slide_inputs.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..6188a90e0928c1052012480361ff2509cc9e569c
