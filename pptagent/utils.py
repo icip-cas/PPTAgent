@@ -3,6 +3,7 @@ import io
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -16,6 +17,7 @@ from typing import Any
 
 import json_repair
 import Levenshtein
+from bs4 import BeautifulSoup
 from html2image import Html2Image
 from pdf2image import convert_from_path
 from PIL import Image as PILImage
@@ -356,7 +358,42 @@ def manual_scan_crop(img_path: str):
         cropped_img.save(img_path)
 
 
-def get_html_table_image(html: str, output_path: str, css: str = None):
+def _table_markup(html: str, css: str | None) -> tuple[str, str]:
+    if css and re.search(r"[<>@\\]|/\*|url\s*\(|image-set\s*\(", css, re.IGNORECASE):
+        raise ValueError("Table CSS must contain only local styles")
+    soup = BeautifulSoup(html, "html.parser")
+    allowed = {
+        "table",
+        "thead",
+        "tbody",
+        "tfoot",
+        "tr",
+        "th",
+        "td",
+        "caption",
+        "b",
+        "i",
+        "strong",
+        "em",
+        "br",
+        "p",
+        "span",
+        "code",
+    }
+    for tag in soup.find_all(True):
+        if tag.name not in allowed:
+            tag.unwrap()
+            continue
+        tag.attrs = {
+            key: value
+            for key, value in tag.attrs.items()
+            if key in {"rowspan", "colspan", "class", "align"}
+        }
+    policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+    return policy + str(soup), css or TABLE_CSS
+
+
+def get_html_table_image(html: str, output_path: str, css: str | None = None) -> None:
     """
     Convert a html table to the image
 
@@ -367,8 +404,7 @@ def get_html_table_image(html: str, output_path: str, css: str = None):
     Returns:
     str: The path of the generated image
     """
-    if css is None:
-        css = TABLE_CSS
+    html, css = _table_markup(html, css)
     output_file = resolve_path_in_workspace(output_path)
     parent_dir, base_name = os.path.split(output_file)
 
@@ -378,7 +414,7 @@ def get_html_table_image(html: str, output_path: str, css: str = None):
     hti = Html2Image(
         disable_logging=True,
         output_path=parent_dir if parent_dir else ".",
-        custom_flags=["--no-sandbox", "--headless", "--disable-gpu"],
+        custom_flags=["--headless", "--disable-gpu"],
     )
     hti.browser.use_new_headless = None
     hti.screenshot(

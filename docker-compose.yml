@@ -10,19 +10,22 @@ services:
     image: deeppresenter-host
     container_name: deeppresenter-host
     ports:
-      - "7861:7861"
+      - "127.0.0.1:7861:7861"
     environment:
       DEEPPRESENTER_HOST_WORKSPACE_BASE: ${PWD}/workspace
       DEEPPRESENTER_WORKSPACE_BASE: /opt/workspace
-      DEEPPRESENTER_LOG_LEVEL: 0 # 0: debug, 10: info, 20: warning
+      DEEPPRESENTER_LOG_LEVEL: 10
+      DEEPPRESENTER_WEB_USER: ${DEEPPRESENTER_WEB_USER:-admin}
+      DEEPPRESENTER_WEB_PASSWORD: ${DEEPPRESENTER_WEB_PASSWORD:?Set a Web UI password}
     volumes:
       - ./workspace:/opt/workspace
-      - ./deeppresenter:/usr/src/pptagent/deeppresenter
-      - /usr/src/pptagent/deeppresenter/html2pptx/node_modules
-      - /var/run/docker.sock:/var/run/docker.sock
-      - /usr/bin/docker:/usr/bin/docker:ro
-      - $HOME/.cache/huggingface:/root/.cache/huggingface
-      - $HOME/.cache/modelscope:/root/.cache/modelscope
+      - ./deeppresenter/config.yaml:/usr/src/pptagent/deeppresenter/config.yaml:ro
+      - ./deeppresenter/mcp.json:/usr/src/pptagent/deeppresenter/mcp.json:ro
+      - type: bind
+        source: ${DEEPPRESENTER_SANDBOX_SOCKET:?Specify a dedicated sandbox daemon socket}
+        target: /var/run/docker.sock
+        bind:
+          create_host_path: false
 
 volumes:
   deeppresenter_workspace:

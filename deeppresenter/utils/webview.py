@@ -23,7 +23,6 @@ from deeppresenter.utils.log import debug, error
 FAKE_UA = UserAgent()
 
 LAUNCH_ARGS = [
-    "--no-sandbox",
     "--disable-dev-shm-usage",
     "--disable-gpu",
     "--disable-blink-features=AutomationControlled",
@@ -78,13 +77,12 @@ class PlaywrightConverter:
                 PlaywrightConverter._playwright = await async_playwright().start()
                 PlaywrightConverter._browser = (
                     await PlaywrightConverter._playwright.chromium.launch(
-                        headless=True, args=LAUNCH_ARGS
+                        headless=True, args=LAUNCH_ARGS, chromium_sandbox=True
                     )
                 )
 
         self.context = await PlaywrightConverter._browser.new_context(
             user_agent=FAKE_UA.random,
-            bypass_csp=True,
         )
         await self.context.add_init_script(ANTI_DETECTION)
         self.page = await self.context.new_page()

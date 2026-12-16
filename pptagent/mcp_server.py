@@ -79,9 +79,16 @@ class PPTAgentServer(PPTAgent):
                 model=endpoint.model,
                 base_url=endpoint.base_url,
                 api_key=endpoint.api_key,
+                max_completion_tokens=endpoint.sampling_parameters.get(
+                    "max_completion_tokens"
+                ),
             )
         else:
             raise Exception("Please set the valid endpoint for the model correctly")
+        if budget := os.getenv("PPTAGENT_MAX_COMPLETION_TOKENS"):
+            model.max_completion_tokens = int(budget)
+            if model.max_completion_tokens <= 0:
+                raise ValueError("PPTAGENT_MAX_COMPLETION_TOKENS must be positive")
         workspace = os.getenv("WORKSPACE", None)
         if workspace is not None:
             os.chdir(workspace)

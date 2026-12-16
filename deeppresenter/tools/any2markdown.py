@@ -10,6 +10,7 @@ from PIL import Image
 
 from deeppresenter.utils.log import set_logger, warning
 from deeppresenter.utils.mineru_api import parse_pdf_offline, parse_pdf_online
+from deeppresenter.utils.workspace import workspace_path
 
 mcp = FastMCP(name="Any2Markdown")
 
@@ -45,12 +46,13 @@ async def convert_to_markdown(file_path: str, output_folder: str) -> dict:
         The converted results, with file saved to the specified path
     """
 
-    output_path = Path(output_folder)
+    file_path = str(workspace_path(file_path))
+    if not Path(file_path).is_file():
+        raise FileNotFoundError(file_path)
+    output_path = workspace_path(output_folder)
     output_path.mkdir(parents=True, exist_ok=True)
-    assert len(list(output_path.iterdir())) == 0, (
-        f"Output folder {output_folder} is not empty"
-    )
-    assert os.path.exists(file_path), f"Error: file {file_path} does not exist"
+    if any(output_path.iterdir()):
+        raise FileExistsError(f"Output folder {output_folder} is not empty")
 
     markdown_file = output_path / f"{Path(file_path).stem}.md"
 
@@ -59,11 +61,12 @@ async def convert_to_markdown(file_path: str, output_folder: str) -> dict:
             await parse_pdf_online(file_path, str(output_path), MINERU_API_KEY)
         elif MINERU_API_URL:
             await parse_pdf_offline(file_path, str(output_path), MINERU_API_URL)
-        for f in output_path.glob("*"):
-            if f.name.lower().endswith(".md"):
-                os.rename(f, str(markdown_file))
-            elif f.name.lower().endswith((".json", ".pdf")):
-                os.remove(f)
+        documents = [
+            item for item in output_path.iterdir() if item.suffix.lower() == ".md"
+        ]
+        if len(documents) != 1:
+            raise ValueError("Expected exactly one Markdown document from MinerU")
+        documents[0].rename(markdown_file)
         with open(str(markdown_file), encoding="utf-8") as f:
             markdown = f.read()
     else:
@@ -74,11 +77,9 @@ async def convert_to_markdown(file_path: str, output_folder: str) -> dict:
 
     for match in re.findall(r"!\[.*?\]\((.*?)\)", markdown):
         local_path = match.split()[0].strip("\"'")
-        p = Path(local_path)
-        if (output_path / local_path).exists():
-            p = output_path / local_path
-        if p.exists():
-            markdown = markdown.replace(local_path, str(p.resolve()))
+        image = (output_path / local_path).resolve()
+        if image.is_relative_to(output_path) and image.is_file():
+            markdown = markdown.replace(local_path, str(image))
     with open(str(markdown_file), "w", encoding="utf-8") as f:
         f.write(markdown)
 

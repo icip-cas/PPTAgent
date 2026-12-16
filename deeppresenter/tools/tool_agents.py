@@ -10,6 +10,7 @@ from PIL import Image
 from deeppresenter.utils.config import DeepPresenterConfig
 from deeppresenter.utils.constants import PIXEL_MULTIPLE
 from deeppresenter.utils.log import debug, set_logger
+from deeppresenter.utils.workspace import workspace_path
 
 mcp = FastMCP(name="ToolAgents")
 
@@ -27,6 +28,7 @@ if LLM_CONFIG.t2i_model is not None:
         f"    path: Full path where the image should be saved"
     )
     async def image_generation(prompt: str, width: int, height: int, path: str) -> str:
+        path = str(workspace_path(path))
         response = await LLM_CONFIG.t2i_model.generate_image(
             prompt=prompt, width=width, height=height
         )
@@ -82,7 +84,9 @@ if LLM_CONFIG.vision_model is not None:
         Returns:
             The caption and size for the image
         """
-        assert Path(image_path).is_file(), f"Image path {image_path} does not exist"
+        image_path = str(workspace_path(image_path))
+        if not Path(image_path).is_file():
+            raise FileNotFoundError(image_path)
         with Image.open(image_path) as img:
             img.verify()
             size = img.size
@@ -135,9 +139,9 @@ if LLM_CONFIG.multiagent_mode:
         Returns:
             A structured summary report in Markdown format based on the task and document content
         """
-        assert Path(document_path).is_file(), (
-            f"Document path {document_path} does not exist"
-        )
+        document_path = str(workspace_path(document_path))
+        if not Path(document_path).is_file():
+            raise FileNotFoundError(document_path)
         assert not is_binary(document_path), (
             "Provided document is a binary file, expected text"
         )

@@ -1,3 +1,4 @@
+import os
 import sys
 import time
 import uuid
@@ -418,6 +419,9 @@ class ChatDemo:
 if __name__ == "__main__":
     import warnings
 
+    password = os.getenv("DEEPPRESENTER_WEB_PASSWORD")
+    if not password:
+        raise SystemExit("Set DEEPPRESENTER_WEB_PASSWORD before starting the Web UI")
     chat_demo = ChatDemo()
     demo = chat_demo.create_interface()
 
@@ -431,7 +435,8 @@ if __name__ == "__main__":
     serve_url = "localhost" if len(sys.argv) == 1 else sys.argv[1]
     print("Please visit http://localhost:7861")
     demo.launch(
-        debug=True,
+        auth=(os.getenv("DEEPPRESENTER_WEB_USER", "admin"), password),
+        debug=False,
         server_name=serve_url,
         server_port=7861,
         share=False,

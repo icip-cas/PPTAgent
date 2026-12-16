@@ -165,7 +165,11 @@ docker build -t deeppresenter-sandbox -f deeppresenter/docker/SandBox.Dockerfile
 docker build -t deeppresenter-host -f deeppresenter/docker/Host.Dockerfile .
 ```
 
-Start the app:
+Set `DEEPPRESENTER_WEB_PASSWORD` in your environment before starting the Web UI.
+The login name defaults to `admin`. Set `DEEPPRESENTER_WEB_USER` to change it.
+For reasoning models, set `sampling_parameters.max_completion_tokens` on the
+research endpoint or `PPTAGENT_MAX_COMPLETION_TOKENS` in the `pptagent` MCP
+server environment. Per-call token limits take precedence.
 
 ```bash
 python webui.py
@@ -173,7 +177,13 @@ python webui.py
 
 ### 3. Server Deployment: Docker Compose
 
-Use this mode for a stable server environment with explicit dependencies.
+Build the host image from this checkout. Set `DEEPPRESENTER_WEB_PASSWORD` and
+`DEEPPRESENTER_SANDBOX_SOCKET` before starting Compose. Use a dedicated isolated
+Docker daemon for the sandbox image and jobs. The application controls that daemon.
+Do not point it at the host's privileged Docker socket. The daemon must see the
+same absolute workspace path as the Compose host. Grant the container's `node`
+user access to the socket, the two configuration files and `./workspace`.
+Chromium requires sandbox support in the container runtime.
 
 ```bash
 # Pull the public images to avoid build from source
@@ -193,7 +203,7 @@ docker build -t deeppresenter-sandbox -f deeppresenter/docker/SandBox.Dockerfile
 docker build -t deeppresenter-host -f deeppresenter/docker/Host.Dockerfile .
 
 # Start the host service
-docker compose up -d
+docker compose up --build -d
 ```
 
 The service exposes the web UI on `http://localhost:7861`.

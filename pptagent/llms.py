@@ -1,7 +1,7 @@
 import base64
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from oaib import Auto
 from openai import AsyncOpenAI, OpenAI
@@ -24,6 +24,11 @@ class LLM:
     base_url: str | None = None
     api_key: str | None = None
     timeout: int = 360
+    max_completion_tokens: int | None = field(default=None, kw_only=True)
+
+    def _apply_budget(self, options: dict) -> None:
+        if self.max_completion_tokens is not None and "max_tokens" not in options:
+            options.setdefault("max_completion_tokens", self.max_completion_tokens)
 
     def __post_init__(self):
         self.client = OpenAI(
@@ -59,6 +64,7 @@ class LLM:
         """
         if history is None:
             history = []
+        self._apply_budget(client_kwargs)
         system, message = self.format_message(content, images, system_message)
         try:
             if response_format is not None:
@@ -205,6 +211,7 @@ class LLM:
         """
         return AsyncLLM(
             model=self.model,
+            max_completion_tokens=self.max_completion_tokens,
             base_url=self.base_url,
             api_key=self.api_key,
             timeout=self.timeout,
@@ -267,6 +274,7 @@ class AsyncLLM(LLM):
         Returns:
             Union[str, Dict, List, Tuple]: The response from the model.
         """
+        self._apply_budget(client_kwargs)
         if self.use_batch and threading.current_thread() is threading.main_thread():
             self.batch = Auto(
                 base_url=self.base_url,
@@ -379,7 +387,13 @@ class AsyncLLM(LLM):
         """
         Convert the AsyncLLM to a synchronous LLM.
         """
-        return LLM(model=self.model, base_url=self.base_url, api_key=self.api_key)
+        return LLM(
+            model=self.model,
+            base_url=self.base_url,
+            api_key=self.api_key,
+            timeout=self.timeout,
+            max_completion_tokens=self.max_completion_tokens,
+        )
 
 
 def get_model_abbr(llms: LLM | list[LLM]) -> str:
