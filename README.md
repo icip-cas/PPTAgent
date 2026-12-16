@@ -25,7 +25,7 @@
 > - **PPTAgent (EMNLP 2025):** [paper](https://arxiv.org/abs/2501.03936) · [code at v0.2.0](https://github.com/icip-cas/PPTAgent/tree/v0.2.0)
 > - **DeepPresenter (ACL 2026):** [paper](https://arxiv.org/abs/2602.22839) · [code at v1.1.38](https://github.com/icip-cas/PPTAgent/tree/v1.1.38)
 >
-> For DeepPresenter deployments, [apply the v1.1.38 maintenance patch](#deeppresenter-v1138-maintenance-patch) before processing untrusted inputs.
+> DeepPresenter users can [test an optional source patch for v1.1.38](#deeppresenter-v1138-maintenance-patch). The original paper release remains available above.
 
 <p align="center">
   <img src="resource/pptagent-demo.gif" width="50%" alt="PPTAgent demo">
@@ -201,17 +201,18 @@ Your task folder keeps **`answer.pptx`**, editable HTML sources, previews, and t
 
 ## DeepPresenter v1.1.38 maintenance patch
 
-The [maintenance patch](resource/deeppresenter-v1.1.38.patch) restricts slide edits to registered operations with literal arguments, confines file operations to the workspace, validates archives, hardens rendering and Web UI defaults, and adds configurable model output budgets.
+The [patch](resource/deeppresenter-v1.1.38.patch) changes document conversion, slide editing, model output limits, rendering and deployment defaults in the legacy Python runtime. It does not change the current Skill, published packages or existing installations. For exact paper reproduction, use the unmodified tag.
 
-From the root of this checkout, create a separate copy of the pinned runtime and apply the patch once.
+Run these commands from the repository root with a new destination directory. If the tag is missing, fetch it first with `git fetch origin tag v1.1.38`.
 
 ```bash
 git worktree add --detach ../deeppresenter-patched v1.1.38
 git -C ../deeppresenter-patched apply --check "$PWD/resource/deeppresenter-v1.1.38.patch"
 git -C ../deeppresenter-patched apply "$PWD/resource/deeppresenter-v1.1.38.patch"
+cd ../deeppresenter-patched
 ```
 
-Follow the updated README in `../deeppresenter-patched` to install and run that copy. Set `DEEPPRESENTER_WEB_PASSWORD` for the Web UI. Compose also requires `DEEPPRESENTER_SANDBOX_SOCKET` for a dedicated sandbox daemon. Rebuild the host image from the patched source. Existing installations and the original tag remain unchanged.
+Follow the updated README in that directory. Use the local Python environment for the CLI and rebuild the host image for Compose. The Web UI requires `DEEPPRESENTER_WEB_PASSWORD` and Compose also requires `DEEPPRESENTER_SANDBOX_SOCKET`. Verify rendering and deployment in your own environment before switching an existing installation.
 
 ## Contributors 🌟
 
