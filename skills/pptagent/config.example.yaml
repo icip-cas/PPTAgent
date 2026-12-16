@@ -6,6 +6,7 @@ visual:
   model: ""
   api_key_env: VISUAL_API_KEY
   timeout_seconds: 300
+  max_completion_tokens: null
 
 delivery:
   mode: strict  # best-effort only when the user accepts a draft

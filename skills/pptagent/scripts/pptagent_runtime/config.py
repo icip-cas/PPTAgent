@@ -66,10 +66,14 @@ def node_environment() -> dict[str, str]:
 def visual_settings(config: dict[str, Any]) -> dict[str, Any]:
     visual = config.get("visual") or {}
     key_name = str(visual.get("api_key_env") or "VISUAL_API_KEY")
+    budget = visual.get("max_completion_tokens")
+    if budget is not None and (type(budget) is not int or budget < 1):
+        raise ValueError("visual.max_completion_tokens must be a positive integer")
     return {
         "base_url": str(visual.get("base_url") or "").rstrip("/"),
         "model": str(visual.get("model") or ""),
         "api_key_env": key_name,
         "api_key": os.environ.get(key_name, ""),
         "timeout_seconds": int(visual.get("timeout_seconds") or 300),
+        "max_completion_tokens": budget,
     }
