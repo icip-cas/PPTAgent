@@ -23,9 +23,9 @@
 > these pinned versions instead of the current development branch:
 >
 > - **PPTAgent (EMNLP 2025):** [paper](https://arxiv.org/abs/2501.03936) · [code at v0.2.0](https://github.com/icip-cas/PPTAgent/tree/v0.2.0)
-> - **DeepPresenter (ACL 2026):** [paper](https://arxiv.org/abs/2602.22839) · [code at v1.1.38](https://github.com/icip-cas/PPTAgent/tree/v1.1.38)
+> - **DeepPresenter (ACL 2026):** [paper](https://arxiv.org/abs/2602.22839) · [reproduction baseline v1.1.39](https://github.com/icip-cas/PPTAgent/tree/v1.1.39) · [release notes](https://github.com/icip-cas/PPTAgent/releases/tag/v1.1.39)
 >
-> DeepPresenter users can [test an optional source patch for v1.1.38](#deeppresenter-v1138-maintenance-patch). The original paper release remains available above.
+> For the DeepPresenter CLI, install the same version with `python -m pip install "pptagent==1.1.39"`. See the [versioned setup guide](https://github.com/icip-cas/PPTAgent/blob/v1.1.39/README.md) for the Web UI and Docker Compose.
 
 <p align="center">
   <img src="resource/pptagent-demo.gif" width="50%" alt="PPTAgent demo">
@@ -198,21 +198,6 @@ Keep the deck at 6 slides, rebuild it, and review the updated PPTX.
 ```
 
 Your task folder keeps **`answer.pptx`**, editable HTML sources, previews, and the review report. See the [Skill guide](skills/pptagent/README.md) for details and [optional MinerU and search tools](skills/pptagent/README.md#configuration) for richer source material.
-
-## DeepPresenter v1.1.38 maintenance patch
-
-The [patch](resource/deeppresenter-v1.1.38.patch) changes document conversion, slide editing, model output limits, rendering and deployment defaults in the legacy Python runtime. It does not change the current Skill, published packages or existing installations. For exact paper reproduction, use the unmodified tag.
-
-Run these commands from the repository root with a new destination directory. If the tag is missing, fetch it first with `git fetch origin tag v1.1.38`.
-
-```bash
-git worktree add --detach ../deeppresenter-patched v1.1.38
-git -C ../deeppresenter-patched apply --check "$PWD/resource/deeppresenter-v1.1.38.patch"
-git -C ../deeppresenter-patched apply "$PWD/resource/deeppresenter-v1.1.38.patch"
-cd ../deeppresenter-patched
-```
-
-Follow the updated README in that directory. Use the local Python environment for the CLI and rebuild the host image for Compose. The Web UI requires `DEEPPRESENTER_WEB_PASSWORD` and Compose also requires `DEEPPRESENTER_SANDBOX_SOCKET`. Verify rendering and deployment in your own environment before switching an existing installation.
 
 ## Contributors 🌟
 
