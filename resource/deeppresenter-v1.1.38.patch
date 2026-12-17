@@ -10,7 +10,7 @@ index 014736774f4697a357ce6a1f5e767bd6c530cd29..f6fa9ed48e815c7e31ea9e9b3969c5c2
  .ruff_cache
  .venv
 diff --git a/README.md b/README.md
-index 1861d48fc86fea3dfa03b36c38ac54a9eaff45f3..1765f4d809c11c6e32d6368d85ca90e311dea465 100644
+index 1861d48fc86fea3dfa03b36c38ac54a9eaff45f3..643bb4801fef21ea0a6bd532b524841bc01348ed 100644
 --- a/README.md
 +++ b/README.md
 @@ -72,6 +72,26 @@ We **strongly recommend** deploying our fine-tuned model for the best experience
@@ -66,15 +66,15 @@ index 1861d48fc86fea3dfa03b36c38ac54a9eaff45f3..1765f4d809c11c6e32d6368d85ca90e3
  | `pptagent serve`    | Start the local inference service used by the CLI |
 
 -### Docker Images
--
++### 2. Local Web UI
+
 -DeepPresenter publishes two runtime images:
 -
 -| Local image name | Purpose | Docker Hub | 1ms.run mirror |
 -| --- | --- | --- | --- |
 -| `deeppresenter-host` | Host service for the web UI and orchestration runtime | [`forceless/deeppresenter-host`](https://hub.docker.com/r/forceless/deeppresenter-host) | [`docker.1ms.run/forceless/deeppresenter-host`](https://1ms.run/r/forceless/deeppresenter-host) |
 -| `deeppresenter-sandbox` | Sandbox image used by the runtime for isolated tool execution | [`forceless/deeppresenter-sandbox`](https://hub.docker.com/r/forceless/deeppresenter-sandbox) | [`docker.1ms.run/forceless/deeppresenter-sandbox`](https://1ms.run/r/forceless/deeppresenter-sandbox) |
-+### 2. Local Web UI
-
+-
 -### 2. Minimal Setup / Development: Build From Source
 -
 -Use this mode if you want the smallest abstraction layer and full control over dependencies during development.
@@ -113,7 +113,7 @@ index 1861d48fc86fea3dfa03b36c38ac54a9eaff45f3..1765f4d809c11c6e32d6368d85ca90e3
 
  ```bash
  python webui.py
-@@ -173,27 +170,18 @@ python webui.py
+@@ -173,26 +170,30 @@ python webui.py
 
  ### 3. Server Deployment: Docker Compose
 
@@ -124,7 +124,10 @@ index 1861d48fc86fea3dfa03b36c38ac54a9eaff45f3..1765f4d809c11c6e32d6368d85ca90e3
 +Do not point it at the host's privileged Docker socket. The daemon must see the
 +same absolute workspace path as the Compose host. Grant the container's `node`
 +user access to the socket, the two configuration files and `./workspace`.
-+Chromium requires sandbox support in the container runtime.
++The host uses Debian Chromium for both PDF and PPTX export. Compose reserves
++512 MiB of shared memory and uses the Playwright seccomp profile to support
++Chromium's sandbox. Review this profile for your deployment. Download it from
++the pinned upstream release and verify it before starting the service.
 
  ```bash
 -# Pull the public images to avoid build from source
@@ -142,20 +145,27 @@ index 1861d48fc86fea3dfa03b36c38ac54a9eaff45f3..1765f4d809c11c6e32d6368d85ca90e3
 -# Or build from source
 -docker build -t deeppresenter-sandbox -f deeppresenter/docker/SandBox.Dockerfile .
 -docker build -t deeppresenter-host -f deeppresenter/docker/Host.Dockerfile .
--
++profile=deeppresenter/docker/playwright-seccomp.json
++curl -fsSL https://raw.githubusercontent.com/microsoft/playwright/v1.66.0/utils/docker/seccomp_profile.json -o "$profile" &&
++  echo "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849  $profile" | shasum -a 256 -c -
++```
+
 -# Start the host service
--docker compose up -d
++Continue only if the checksum check succeeds.
++
++```bash
 +# Build the sandbox on the dedicated daemon and the host on the Compose daemon.
 +docker --host "unix://${DEEPPRESENTER_SANDBOX_SOCKET:?Set the absolute socket path}" build -t deeppresenter-sandbox -f deeppresenter/docker/SandBox.Dockerfile .
-+docker compose up --build -d
++docker compose build deeppresenter-host
++docker compose run --rm --no-deps deeppresenter-host python -m pytest -q -p no:cacheprovider tests/test_container_export.py
+ docker compose up -d
  ```
 
- The service exposes the web UI on `http://localhost:7861`.
 diff --git a/deeppresenter/docker/Host.Dockerfile b/deeppresenter/docker/Host.Dockerfile
-index 9bd56c8145d8b8b7860375ebf5d70986d25f660c..5a2752ba85ac1674f6c4dcae61ab2098825073a3 100644
+index 9bd56c8145d8b8b7860375ebf5d70986d25f660c..b825369dfc563c5a0870ae28e543aebf9c70848e 100644
 --- a/deeppresenter/docker/Host.Dockerfile
 +++ b/deeppresenter/docker/Host.Dockerfile
-@@ -53,26 +53,29 @@ WORKDIR /usr/src/pptagent
+@@ -53,26 +53,30 @@ WORKDIR /usr/src/pptagent
  COPY . .
 
  RUN npm install --prefix deeppresenter/html2pptx --ignore-scripts && \
@@ -165,6 +175,7 @@ index 9bd56c8145d8b8b7860375ebf5d70986d25f660c..5a2752ba85ac1674f6c4dcae61ab2098
 
  # Set environment variables
  ENV PATH="/opt/.venv/bin:${PATH}" \
++    DEEPPRESENTER_CHROMIUM=/usr/bin/chromium \
      PYTHONUNBUFFERED=1 \
 +    UV_PYTHON_INSTALL_DIR="/opt/python" \
      VIRTUAL_ENV="/opt/.venv" \
@@ -190,10 +201,26 @@ index 9bd56c8145d8b8b7860375ebf5d70986d25f660c..5a2752ba85ac1674f6c4dcae61ab2098
 -CMD ["bash", "-c", "umask 000 && python webui.py 0.0.0.0"]
 +RUN mkdir -p /opt/workspace && chown -R node:node /opt/workspace /home/node/.cache deeppresenter
 +USER node
-+RUN playwright install chromium && npm exec --prefix deeppresenter/html2pptx playwright install chromium
++RUN test -x "$DEEPPRESENTER_CHROMIUM"
 +RUN modelscope download --model forceless/fasttext-language-id
 +
 +CMD ["bash", "-c", "umask 077 && python webui.py 0.0.0.0"]
+diff --git a/deeppresenter/html2pptx/html2pptx.js b/deeppresenter/html2pptx/html2pptx.js
+index 5dbd241e70ac7ee343fe84fa9111ee9b90255b6c..d256e4a33266122f7701da8b31dc2c8d376b76a6 100644
+--- a/deeppresenter/html2pptx/html2pptx.js
++++ b/deeppresenter/html2pptx/html2pptx.js
+@@ -2838,7 +2838,10 @@ async function html2pptx(htmlFile, pres, options = {}) {
+
+   try {
+     const launchOptions = { env: { TMPDIR: tmpDir }, timeout: TIMEOUT_MS };
+-    if (process.platform === 'darwin') {
++    if (process.env.DEEPPRESENTER_CHROMIUM) {
++      launchOptions.executablePath = process.env.DEEPPRESENTER_CHROMIUM;
++      launchOptions.chromiumSandbox = true;
++    } else if (process.platform === 'darwin') {
+       launchOptions.channel = 'chrome';
+     }
+
 diff --git a/deeppresenter/tools/any2markdown.py b/deeppresenter/tools/any2markdown.py
 index 691fcd3a81ba1d9cc5ed6e0d52e3aab5111bf9e0..9162fead9c6c4e0a8a41da32316b8ab844056fe2 100644
 --- a/deeppresenter/tools/any2markdown.py
@@ -367,10 +394,16 @@ index 40e233f9019341e6d11c1dfc063490584f958461..9c90b826a06453ec7fb3811399529c1e
 +            with zip_ref.open(member) as source, target.open("xb") as destination:
 +                shutil.copyfileobj(source, destination)
 diff --git a/deeppresenter/utils/webview.py b/deeppresenter/utils/webview.py
-index 3537f4dbb20598de8ea6d0a1d1f717eeaed3644c..dc9283c303fa8dea75646497734b3495f034b483 100644
+index 3537f4dbb20598de8ea6d0a1d1f717eeaed3644c..73f726981d50901454776bdad60baa0d9f272508 100644
 --- a/deeppresenter/utils/webview.py
 +++ b/deeppresenter/utils/webview.py
-@@ -23,7 +23,6 @@ from deeppresenter.utils.log import debug, error
+@@ -1,4 +1,5 @@
+ import asyncio
++import os
+ import tempfile
+ from collections.abc import AsyncIterator, Iterable
+ from contextlib import asynccontextmanager
+@@ -23,7 +24,6 @@ from deeppresenter.utils.log import debug, error
  FAKE_UA = UserAgent()
 
  LAUNCH_ARGS = [
@@ -378,12 +411,15 @@ index 3537f4dbb20598de8ea6d0a1d1f717eeaed3644c..dc9283c303fa8dea75646497734b3495
      "--disable-dev-shm-usage",
      "--disable-gpu",
      "--disable-blink-features=AutomationControlled",
-@@ -78,13 +77,12 @@ class PlaywrightConverter:
+@@ -78,13 +78,15 @@ class PlaywrightConverter:
                  PlaywrightConverter._playwright = await async_playwright().start()
                  PlaywrightConverter._browser = (
                      await PlaywrightConverter._playwright.chromium.launch(
 -                        headless=True, args=LAUNCH_ARGS
-+                        headless=True, args=LAUNCH_ARGS, chromium_sandbox=True
++                        headless=True,
++                        args=LAUNCH_ARGS,
++                        chromium_sandbox=True,
++                        executable_path=os.getenv("DEEPPRESENTER_CHROMIUM"),
                      )
                  )
 
@@ -393,7 +429,7 @@ index 3537f4dbb20598de8ea6d0a1d1f717eeaed3644c..dc9283c303fa8dea75646497734b3495
          )
          await self.context.add_init_script(ANTI_DETECTION)
          self.page = await self.context.new_page()
-@@ -176,7 +174,7 @@ async def convert_html_to_pptx(
+@@ -176,7 +178,7 @@ async def convert_html_to_pptx(
          raise FileNotFoundError(f"html2pptx CLI not found at {SCRIPT_PATH}")
 
      validate_only = output_pptx is None
@@ -419,12 +455,16 @@ index 0000000000000000000000000000000000000000..311a3c1656f411387382d187196c68e1
 +        raise ValueError("Path outside the active workspace")
 +    return target
 diff --git a/docker-compose.yml b/docker-compose.yml
-index dfba0e554099a98c86a485435ad8386b97e6d2c0..fd942ac8108508da3f6f4ce29d2acb4c49e2ec41 100644
+index dfba0e554099a98c86a485435ad8386b97e6d2c0..503a32b15b5a88fb053f60af4e75bea8951a406f 100644
 --- a/docker-compose.yml
 +++ b/docker-compose.yml
-@@ -10,19 +10,22 @@ services:
+@@ -9,20 +9,26 @@ services:
+         no_proxy: ${no_proxy:-}
      image: deeppresenter-host
      container_name: deeppresenter-host
++    shm_size: 512m
++    security_opt:
++      - seccomp=./deeppresenter/docker/playwright-seccomp.json
      ports:
 -      - "7861:7861"
 +      - "127.0.0.1:7861:7861"
@@ -704,6 +744,43 @@ index 2e84ac39db2032f747aee5608698aed5ab5a042f..c70a29561511cd7e7a038bc96d2ffbf7
      )
      hti.browser.use_new_headless = None
      hti.screenshot(
+diff --git a/tests/test_container_export.py b/tests/test_container_export.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9215c2b14b75390f3ed3dc264a20889579708a55
+--- /dev/null
++++ b/tests/test_container_export.py
+@@ -0,0 +1,31 @@
++import os
++from zipfile import ZipFile
++
++import pytest
++from pypdf import PdfReader
++
++from deeppresenter.utils.webview import PlaywrightConverter, convert_html_to_pptx
++
++
++@pytest.mark.skipif(
++    not os.getenv("DEEPPRESENTER_CHROMIUM"), reason="requires the host image browser"
++)
++@pytest.mark.asyncio
++async def test_container_export(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    source = tmp_path / "slide.html"
++    source.write_text(
++        '<html><body style="width:1280px;height:720px;margin:0">'
++        '<h1>Export 263</h1></body></html>'
++    )
++    pdf = tmp_path / "preview.pdf"
++    try:
++        async with PlaywrightConverter() as converter:
++            await converter.convert_to_pdf([source], pdf, "16:9")
++        assert "263" in PdfReader(pdf).pages[0].extract_text()
++        assert any(image.stat().st_size for image in tmp_path.rglob("*.jpg"))
++    finally:
++        await PlaywrightConverter.shutdown()
++    await convert_html_to_pptx(source, "out.pptx")
++    with ZipFile("out.pptx") as deck:
++        assert b"Export 263" in deck.read("ppt/slides/slide1.xml")
 diff --git a/tests/test_conversion.py b/tests/test_conversion.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..3bd57702296ef38aad6578922b5a86a44b03ffcb
