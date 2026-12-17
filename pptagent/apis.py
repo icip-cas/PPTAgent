@@ -1,3 +1,4 @@
+import ast
 import inspect
 import re
 import traceback
@@ -23,7 +24,6 @@ from pptagent.utils import get_logger, runs_merge
 
 logger = get_logger(__name__)
 TABLE_REGEX = re.compile(r".*table_[0-9a-fA-F]{4}\.png$")
-SAFE_EVAL_GLOBALS = {"__builtins__": {}}
 
 
 class SlideRenderer(HTMLRenderer):
@@ -45,6 +45,39 @@ class SlideEditError(Exception):
     """
     Exception raised when an edit operation fails.
     """
+
+
+def _parse_api_call(line: str) -> tuple[str, list[Any], dict[str, Any]]:
+    try:
+        call = ast.parse(line.strip(), mode="eval").body
+        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
+            raise SlideEditError("Expected a direct API call.")
+        allowed = (
+            ast.Constant,
+            ast.List,
+            ast.Tuple,
+            ast.Dict,
+            ast.Set,
+            ast.Load,
+            ast.UnaryOp,
+            ast.USub,
+            ast.UAdd,
+        )
+        values = [*call.args, *(keyword.value for keyword in call.keywords)]
+        if any(
+            not isinstance(node, allowed)
+            for value in values
+            for node in ast.walk(value)
+        ):
+            raise SlideEditError("API arguments must be literals.")
+        kwargs = {}
+        for keyword in call.keywords:
+            if keyword.arg is None or keyword.arg in kwargs:
+                raise SlideEditError("Expected unique named arguments.")
+            kwargs[keyword.arg] = ast.literal_eval(keyword.value)
+        return call.func.id, [ast.literal_eval(arg) for arg in call.args], kwargs
+    except (SyntaxError, ValueError, TypeError, RecursionError) as error:
+        raise SlideEditError("Invalid literal API call.") from error
 
 
 @dataclass
@@ -163,7 +196,7 @@ class CodeExecutor:
                 if not self.function_regex.match(line):
                     continue
                 found_code = True
-                func = line.split("(")[0]
+                func, args, kwargs = _parse_api_call(line)
                 if func not in self.registered_functions:
                     raise SlideEditError(f"The function {func} is not defined.")
                 # only one of clone and del can be used in a row
@@ -180,10 +213,10 @@ class CodeExecutor:
                             "Each command must only perform one of these operations based on the quantity_change."
                         )
                 self.code_history.append([HistoryMark.CODE_RUN_ERROR, line, None])
-                partial_func = partial(self.registered_functions[func], edit_slide)
-                if func == "replace_image":
-                    partial_func = partial(partial_func, doc)
-                eval(line, SAFE_EVAL_GLOBALS, {func: partial_func})
+                context = (
+                    (edit_slide, doc) if func == "replace_image" else (edit_slide,)
+                )
+                self.registered_functions[func](*context, *args, **kwargs)
                 self.code_history[-1][0] = HistoryMark.CODE_RUN_CORRECT
             except Exception as e:
                 if not isinstance(e, SlideEditError):

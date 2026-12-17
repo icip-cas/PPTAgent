@@ -1,8 +1,9 @@
 import asyncio
 import os
-import tempfile
+import shutil
 import zipfile
-from pathlib import Path
+from io import BytesIO
+from pathlib import Path, PureWindowsPath
 
 import aiohttp
 
@@ -156,12 +157,12 @@ async def _raise_parsedoc_error(resp: aiohttp.ClientResponse) -> None:
 
 def _extract_zip_bytes(content: bytes, output_path: str) -> None:
     """Extract zip bytes into output_path."""
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".zip") as tmp:
-        tmp.write(content)
-        zip_path = tmp.name
-
-    with zipfile.ZipFile(zip_path, "r") as zip_ref:
+    root = Path(output_path).resolve()
+    with zipfile.ZipFile(BytesIO(content)) as zip_ref:
         all_names = [name for name in zip_ref.namelist() if name.strip()]
+        for name in all_names:
+            if PureWindowsPath(name).anchor or "\\" in name or ".." in name.split("/"):
+                raise ValueError("Invalid archive path")
         top_level = {name.split("/", 1)[0] for name in all_names}
 
         if len(top_level) == 1 and all("/" in name for name in all_names):
@@ -169,14 +170,19 @@ def _extract_zip_bytes(content: bytes, output_path: str) -> None:
         else:
             prefix = ""
 
+        files = {}
         for member in zip_ref.infolist():
-            if not member.is_dir():
-                rel_path = (
-                    member.filename.removeprefix(prefix) if prefix else member.filename
-                )
-                dest_path = os.path.join(output_path, rel_path)
-                os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-                with zip_ref.open(member) as src, open(dest_path, "wb") as dst:
-                    dst.write(src.read())
+            if member.is_dir():
+                continue
+            relative = member.filename.removeprefix(prefix)
+            target = (root / relative).resolve()
+            if PureWindowsPath(relative).anchor or not target.is_relative_to(root):
+                raise ValueError("Invalid archive destination")
+            if target in files or target.exists():
+                raise FileExistsError(target)
+            files[target] = member
 
-    os.unlink(zip_path)
+        for target, member in files.items():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zip_ref.open(member) as source, target.open("xb") as destination:
+                shutil.copyfileobj(source, destination)

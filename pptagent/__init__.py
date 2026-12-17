@@ -6,7 +6,7 @@ following a two-phase approach of Analysis and Generation.
 For more information, visit: https://github.com/icip-cas/PPTAgent
 """
 
-__version__ = "1.0.2"
+from deeppresenter import __version__
 __author__ = "Hao Zheng"
 __email__ = "wszh712811@gmail.com"
 

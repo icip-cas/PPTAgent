@@ -53,26 +53,30 @@ WORKDIR /usr/src/pptagent
 COPY . .
 
 RUN npm install --prefix deeppresenter/html2pptx --ignore-scripts && \
-    npm exec --prefix deeppresenter/html2pptx playwright install chromium && \
-    npm install --prefix /root/.cache/deeppresenter/html2pptx fast-glob minimist pptxgenjs playwright sharp
+    npm install --prefix /home/node/.cache/deeppresenter/html2pptx fast-glob minimist pptxgenjs playwright sharp
 
 # Set environment variables
 ENV PATH="/opt/.venv/bin:${PATH}" \
+    DEEPPRESENTER_CHROMIUM=/usr/bin/chromium \
     PYTHONUNBUFFERED=1 \
+    UV_PYTHON_INSTALL_DIR="/opt/python" \
     VIRTUAL_ENV="/opt/.venv" \
     DEEPPRESENTER_WORKSPACE_BASE="/opt/workspace"
 
-# Create Python virtual environment and install packages
-RUN uv venv --python 3.13 $VIRTUAL_ENV && \
+# Keep the interpreter outside root's home so the node user can run the venv.
+# Python 3.12 has wheels for the project's NumPy 1.x constraint.
+RUN uv venv --python 3.12 $VIRTUAL_ENV && \
     uv pip install -e .
 
-# Install Python Playwright browser binaries used by deeppresenter runtime.
-RUN /opt/.venv/bin/playwright install chromium
-RUN modelscope download --model forceless/fasttext-language-id
-
+# Install PDF conversion tools and the Docker client.
 RUN apt install -y poppler-utils
 RUN apt install -y docker.io
 
 RUN fc-cache -f
 
-CMD ["bash", "-c", "umask 000 && python webui.py 0.0.0.0"]
+RUN mkdir -p /opt/workspace && chown -R node:node /opt/workspace /home/node/.cache deeppresenter
+USER node
+RUN test -x "$DEEPPRESENTER_CHROMIUM"
+RUN modelscope download --model forceless/fasttext-language-id
+
+CMD ["bash", "-c", "umask 077 && python webui.py 0.0.0.0"]

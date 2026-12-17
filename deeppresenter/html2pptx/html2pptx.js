@@ -2838,7 +2838,10 @@ async function html2pptx(htmlFile, pres, options = {}) {
 
   try {
     const launchOptions = { env: { TMPDIR: tmpDir }, timeout: TIMEOUT_MS };
-    if (process.platform === 'darwin') {
+    if (process.env.DEEPPRESENTER_CHROMIUM) {
+      launchOptions.executablePath = process.env.DEEPPRESENTER_CHROMIUM;
+      launchOptions.chromiumSandbox = true;
+    } else if (process.platform === 'darwin') {
       launchOptions.channel = 'chrome';
     }
 

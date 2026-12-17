@@ -151,3 +151,6 @@ ignore = ["F403", "F405", "E741", "E722"]
 
 [tool.setuptools.dynamic]
 version = { attr = "deeppresenter.__version__" }
+
+[tool.setuptools.exclude-package-data]
+pptagent = ["test/*"]

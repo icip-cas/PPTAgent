@@ -12,3 +12,9 @@ recursive-include deeppresenter/html2pptx *.js *.json
 include deeppresenter/config.yaml.example
 include deeppresenter/mcp.json.example
 include deeppresenter/serve.sh
+
+include webui.py docker-compose.yml .dockerignore
+recursive-include deeppresenter/docker *.Dockerfile *.ts *.json
+recursive-include tests *.py
+include pptagent/test/__init__.py pptagent/test/conftest.py pptagent/test/test_apis.py pptagent/test/test.pptx
+prune deeppresenter/html2pptx/node_modules

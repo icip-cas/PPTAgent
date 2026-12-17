@@ -1,4 +1,5 @@
 import asyncio
+import os
 import tempfile
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
@@ -23,7 +24,6 @@ from deeppresenter.utils.log import debug, error
 FAKE_UA = UserAgent()
 
 LAUNCH_ARGS = [
-    "--no-sandbox",
     "--disable-dev-shm-usage",
     "--disable-gpu",
     "--disable-blink-features=AutomationControlled",
@@ -78,13 +78,15 @@ class PlaywrightConverter:
                 PlaywrightConverter._playwright = await async_playwright().start()
                 PlaywrightConverter._browser = (
                     await PlaywrightConverter._playwright.chromium.launch(
-                        headless=True, args=LAUNCH_ARGS
+                        headless=True,
+                        args=LAUNCH_ARGS,
+                        chromium_sandbox=True,
+                        executable_path=os.getenv("DEEPPRESENTER_CHROMIUM"),
                     )
                 )
 
         self.context = await PlaywrightConverter._browser.new_context(
             user_agent=FAKE_UA.random,
-            bypass_csp=True,
         )
         await self.context.add_init_script(ANTI_DETECTION)
         self.page = await self.context.new_page()
@@ -176,7 +178,7 @@ async def convert_html_to_pptx(
         raise FileNotFoundError(f"html2pptx CLI not found at {SCRIPT_PATH}")
 
     validate_only = output_pptx is None
-    output_path = None if validate_only else Path(output_pptx)
+    output_path = None if validate_only else Path(output_pptx).absolute()
 
     html_dir: Path | None = None
     html_files: list[str] = []

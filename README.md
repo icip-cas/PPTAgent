@@ -47,6 +47,8 @@
   </tr>
 </table>
 
+**DeepPresenter (ACL 2026)** uses [v1.1.39](https://github.com/icip-cas/PPTAgent/releases/tag/v1.1.39) as the reproduction baseline. The previous source snapshot remains available at [v1.1.38](https://github.com/icip-cas/PPTAgent/tree/v1.1.38).
+
 We **strongly recommend** deploying our fine-tuned model for the best experience with our agent project. According to our experiments, it **significantly outperforms existing open-source models**.
 
 | Format | HuggingFace | ModelScope |
@@ -71,6 +73,40 @@ We **strongly recommend** deploying our fine-tuned model for the best experience
 > Windows is not supported. If you are on Windows, please use WSL.
 >
 > We strongly recommend starting with the CLI and minimum task to confirm dependencies and environment is configured correctly.
+
+### Install DeepPresenter 1.1.39
+
+For the CLI, create a Python 3.12 environment and install the pinned PyPI release.
+
+```bash
+uv venv --python 3.12
+source .venv/bin/activate
+uv pip install 'pptagent==1.1.39'
+pptagent --help
+```
+
+For paper reproduction, the local Web UI or Docker Compose, use the tagged source.
+
+```bash
+git clone --branch v1.1.39 --depth 1 https://github.com/icip-cas/PPTAgent.git deeppresenter-1.1.39
+cd deeppresenter-1.1.39
+```
+
+Compose users can skip the local installation and proceed to configuration. For local use, install the checkout and verify the version.
+
+```bash
+uv venv --python 3.12
+source .venv/bin/activate
+uv pip install -e .
+python -c 'from importlib.metadata import version; assert version("pptagent") == "1.1.39"'
+```
+
+Run the offline regression tests from the checkout. The export test runs inside the host container as described below.
+
+```bash
+python -m pytest -q tests/test_slide_inputs.py tests/test_workspace.py tests/test_conversion.py
+(cd pptagent && OPENAI_API_KEY=offline-test PYTHONPATH=.. python -m pytest -q test/test_apis.py)
+```
 
 ### Configuration
 
@@ -104,17 +140,14 @@ More configurable variables can be found in [constants.py](deeppresenter/utils/c
 Use this mode if you want the fastest local setup or want to plug DeepPresenter into OpenClaw through the CLI.
 
 ```bash
-# Install uv
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
 # First-time interactive setup
-uvx pptagent onboard
+python -m deeppresenter onboard
 
 # Generate a presentation
-uvx pptagent generate "Single Page with Title: Hello World" -o hello.pptx
+python -m deeppresenter generate "Single Page with Title: Hello World" -o hello.pptx
 
 # Generate with attachments
-uvx pptagent generate "Q4 Report" \
+python -m deeppresenter generate "Q4 Report" \
   -f data.xlsx \
   -f charts.pdf \
   -p "10-12" \
@@ -126,46 +159,26 @@ uvx pptagent generate "Q4 Report" \
 | `pptagent onboard`  | Interactive configuration wizard                  |
 | `pptagent generate` | Generate presentations                            |
 | `pptagent config`   | View current configuration                        |
-| `pptagent reset`    | Reset configuration                               |
+| `pptagent clean`    | Remove user configuration and cache directories   |
 | `pptagent serve`    | Start the local inference service used by the CLI |
 
-### Docker Images
+### 2. Local Web UI
 
-DeepPresenter publishes two runtime images:
-
-| Local image name | Purpose | Docker Hub | 1ms.run mirror |
-| --- | --- | --- | --- |
-| `deeppresenter-host` | Host service for the web UI and orchestration runtime | [`forceless/deeppresenter-host`](https://hub.docker.com/r/forceless/deeppresenter-host) | [`docker.1ms.run/forceless/deeppresenter-host`](https://1ms.run/r/forceless/deeppresenter-host) |
-| `deeppresenter-sandbox` | Sandbox image used by the runtime for isolated tool execution | [`forceless/deeppresenter-sandbox`](https://hub.docker.com/r/forceless/deeppresenter-sandbox) | [`docker.1ms.run/forceless/deeppresenter-sandbox`](https://1ms.run/r/forceless/deeppresenter-sandbox) |
-
-### 2. Minimal Setup / Development: Build From Source
-
-Use this mode if you want the smallest abstraction layer and full control over dependencies during development.
+Use the activated environment above. Install the rendering dependencies and build the sandbox image on your local Docker daemon.
 
 ```bash
-uv pip install -e .
 playwright install-deps
 playwright install chromium
 npm install --prefix deeppresenter/html2pptx
-modelscope download forceless/fasttext-language-id
-
-docker pull forceless/deeppresenter-sandbox
-docker pull forceless/deeppresenter-host
-docker tag forceless/deeppresenter-sandbox deeppresenter-sandbox
-docker tag forceless/deeppresenter-host deeppresenter-host
-
-# or pull through the 1ms.run mirror
-docker pull docker.1ms.run/forceless/deeppresenter-sandbox
-docker pull docker.1ms.run/forceless/deeppresenter-host
-docker tag docker.1ms.run/forceless/deeppresenter-sandbox deeppresenter-sandbox
-docker tag docker.1ms.run/forceless/deeppresenter-host deeppresenter-host
-
-# or build from dockerfile
+modelscope download --model forceless/fasttext-language-id
 docker build -t deeppresenter-sandbox -f deeppresenter/docker/SandBox.Dockerfile .
-docker build -t deeppresenter-host -f deeppresenter/docker/Host.Dockerfile .
 ```
 
-Start the app:
+Set `DEEPPRESENTER_WEB_PASSWORD` in your environment before starting the Web UI.
+The login name defaults to `admin`. Set `DEEPPRESENTER_WEB_USER` to change it.
+For reasoning models, set `sampling_parameters.max_completion_tokens` on the
+research endpoint or `PPTAGENT_MAX_COMPLETION_TOKENS` in the `pptagent` MCP
+server environment. Per-call token limits take precedence.
 
 ```bash
 python webui.py
@@ -173,26 +186,30 @@ python webui.py
 
 ### 3. Server Deployment: Docker Compose
 
-Use this mode for a stable server environment with explicit dependencies.
+Build the host image from this checkout. Set `DEEPPRESENTER_WEB_PASSWORD` and
+`DEEPPRESENTER_SANDBOX_SOCKET` before starting Compose. Use a dedicated isolated
+Docker daemon for the sandbox image and jobs. The application controls that daemon.
+Do not point it at the host's privileged Docker socket. The daemon must see the
+same absolute workspace path as the Compose host. Grant the container's `node`
+user access to the socket, the two configuration files and `./workspace`.
+The host uses Debian Chromium for both PDF and PPTX export. Compose reserves
+512 MiB of shared memory and uses the Playwright seccomp profile to support
+Chromium's sandbox. Review this profile for your deployment. Download it from
+the pinned upstream release and verify it before starting the service.
 
 ```bash
-# Pull the public images to avoid build from source
-docker pull forceless/deeppresenter-sandbox
-docker pull forceless/deeppresenter-host
-docker tag forceless/deeppresenter-sandbox deeppresenter-sandbox
-docker tag forceless/deeppresenter-host deeppresenter-host
+profile=deeppresenter/docker/playwright-seccomp.json
+curl -fsSL https://raw.githubusercontent.com/microsoft/playwright/v1.66.0/utils/docker/seccomp_profile.json -o "$profile" &&
+  echo "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849  $profile" | shasum -a 256 -c -
+```
 
-# Or pull through the 1ms.run mirror
-docker pull docker.1ms.run/forceless/deeppresenter-sandbox
-docker pull docker.1ms.run/forceless/deeppresenter-host
-docker tag docker.1ms.run/forceless/deeppresenter-sandbox deeppresenter-sandbox
-docker tag docker.1ms.run/forceless/deeppresenter-host deeppresenter-host
+Continue only if the checksum check succeeds.
 
-# Or build from source
-docker build -t deeppresenter-sandbox -f deeppresenter/docker/SandBox.Dockerfile .
-docker build -t deeppresenter-host -f deeppresenter/docker/Host.Dockerfile .
-
-# Start the host service
+```bash
+# Build the sandbox on the dedicated daemon and the host on the Compose daemon.
+docker --host "unix://${DEEPPRESENTER_SANDBOX_SOCKET:?Set the absolute socket path}" build -t deeppresenter-sandbox -f deeppresenter/docker/SandBox.Dockerfile .
+docker compose build deeppresenter-host
+docker compose run --rm --no-deps deeppresenter-host python -m pytest -q -p no:cacheprovider tests/test_container_export.py
 docker compose up -d
 ```
 

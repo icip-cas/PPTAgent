@@ -1,4 +1,6 @@
 .github
+.git
+问题汇总
 .pytest_cache
 .ruff_cache
 .venv
