@@ -1,0 +1,1075 @@
+diff --git a/.dockerignore b/.dockerignore
+index 014736774f4697a357ce6a1f5e767bd6c530cd29..f6fa9ed48e815c7e31ea9e9b3969c5c2aa265251 100644
+--- a/.dockerignore
++++ b/.dockerignore
+@@ -1,4 +1,6 @@
+ .github
++.git
++问题汇总
+ .pytest_cache
+ .ruff_cache
+ .venv
+diff --git a/README.md b/README.md
+index 1861d48fc86fea3dfa03b36c38ac54a9eaff45f3..643bb4801fef21ea0a6bd532b524841bc01348ed 100644
+--- a/README.md
++++ b/README.md
+@@ -72,6 +72,26 @@ We **strongly recommend** deploying our fine-tuned model for the best experience
+ >
+ > We strongly recommend starting with the CLI and minimum task to confirm dependencies and environment is configured correctly.
+
++### Install the patched source
++
++For the CLI or local Web UI, run the following from the patched checkout with uv installed. Activate this environment again in each new terminal. `uvx pptagent` can run a published package without these changes.
++
++```bash
++uv venv --python 3.12
++source .venv/bin/activate
++uv pip install -e .
++python -c 'from pathlib import Path; import deeppresenter; assert Path(deeppresenter.__file__).resolve().parent == Path.cwd() / "deeppresenter"'
++```
++
++To run the patch regression tests and original API tests from the same directory:
++
++```bash
++python -m pytest -q tests/test_slide_inputs.py tests/test_workspace.py tests/test_conversion.py
++(cd pptagent && OPENAI_API_KEY=offline-test PYTHONPATH=.. python -m pytest -q test/test_apis.py)
++```
++
++For Compose, skip the local Python installation and prepare the configuration files below.
++
+ ### Configuration
+
+ If you use the CLI, `pptagent onboard` can help create and update these configurations interactively. If you use Docker Compose or build from source, you should prepare them manually:
+@@ -104,17 +124,14 @@ More configurable variables can be found in [constants.py](deeppresenter/utils/c
+ Use this mode if you want the fastest local setup or want to plug DeepPresenter into OpenClaw through the CLI.
+
+ ```bash
+-# Install uv
+-curl -LsSf https://astral.sh/uv/install.sh | sh
+-
+ # First-time interactive setup
+-uvx pptagent onboard
++python -m deeppresenter onboard
+
+ # Generate a presentation
+-uvx pptagent generate "Single Page with Title: Hello World" -o hello.pptx
++python -m deeppresenter generate "Single Page with Title: Hello World" -o hello.pptx
+
+ # Generate with attachments
+-uvx pptagent generate "Q4 Report" \
++python -m deeppresenter generate "Q4 Report" \
+   -f data.xlsx \
+   -f charts.pdf \
+   -p "10-12" \
+@@ -129,43 +146,23 @@ uvx pptagent generate "Q4 Report" \
+ | `pptagent reset`    | Reset configuration                               |
+ | `pptagent serve`    | Start the local inference service used by the CLI |
+
+-### Docker Images
++### 2. Local Web UI
+
+-DeepPresenter publishes two runtime images:
+-
+-| Local image name | Purpose | Docker Hub | 1ms.run mirror |
+-| --- | --- | --- | --- |
+-| `deeppresenter-host` | Host service for the web UI and orchestration runtime | [`forceless/deeppresenter-host`](https://hub.docker.com/r/forceless/deeppresenter-host) | [`docker.1ms.run/forceless/deeppresenter-host`](https://1ms.run/r/forceless/deeppresenter-host) |
+-| `deeppresenter-sandbox` | Sandbox image used by the runtime for isolated tool execution | [`forceless/deeppresenter-sandbox`](https://hub.docker.com/r/forceless/deeppresenter-sandbox) | [`docker.1ms.run/forceless/deeppresenter-sandbox`](https://1ms.run/r/forceless/deeppresenter-sandbox) |
+-
+-### 2. Minimal Setup / Development: Build From Source
+-
+-Use this mode if you want the smallest abstraction layer and full control over dependencies during development.
++Use the activated environment above. Install the rendering dependencies and build the sandbox image on your local Docker daemon.
+
+ ```bash
+-uv pip install -e .
+ playwright install-deps
+ playwright install chromium
+ npm install --prefix deeppresenter/html2pptx
+-modelscope download forceless/fasttext-language-id
+-
+-docker pull forceless/deeppresenter-sandbox
+-docker pull forceless/deeppresenter-host
+-docker tag forceless/deeppresenter-sandbox deeppresenter-sandbox
+-docker tag forceless/deeppresenter-host deeppresenter-host
+-
+-# or pull through the 1ms.run mirror
+-docker pull docker.1ms.run/forceless/deeppresenter-sandbox
+-docker pull docker.1ms.run/forceless/deeppresenter-host
+-docker tag docker.1ms.run/forceless/deeppresenter-sandbox deeppresenter-sandbox
+-docker tag docker.1ms.run/forceless/deeppresenter-host deeppresenter-host
+-
+-# or build from dockerfile
++modelscope download --model forceless/fasttext-language-id
+ docker build -t deeppresenter-sandbox -f deeppresenter/docker/SandBox.Dockerfile .
+-docker build -t deeppresenter-host -f deeppresenter/docker/Host.Dockerfile .
+ ```
+
+-Start the app:
++Set `DEEPPRESENTER_WEB_PASSWORD` in your environment before starting the Web UI.
++The login name defaults to `admin`. Set `DEEPPRESENTER_WEB_USER` to change it.
++For reasoning models, set `sampling_parameters.max_completion_tokens` on the
++research endpoint or `PPTAGENT_MAX_COMPLETION_TOKENS` in the `pptagent` MCP
++server environment. Per-call token limits take precedence.
+
+ ```bash
+ python webui.py
+@@ -173,26 +170,30 @@ python webui.py
+
+ ### 3. Server Deployment: Docker Compose
+
+-Use this mode for a stable server environment with explicit dependencies.
++Build the host image from this checkout. Set `DEEPPRESENTER_WEB_PASSWORD` and
++`DEEPPRESENTER_SANDBOX_SOCKET` before starting Compose. Use a dedicated isolated
++Docker daemon for the sandbox image and jobs. The application controls that daemon.
++Do not point it at the host's privileged Docker socket. The daemon must see the
++same absolute workspace path as the Compose host. Grant the container's `node`
++user access to the socket, the two configuration files and `./workspace`.
++The host uses Debian Chromium for both PDF and PPTX export. Compose reserves
++512 MiB of shared memory and uses the Playwright seccomp profile to support
++Chromium's sandbox. Review this profile for your deployment. Download it from
++the pinned upstream release and verify it before starting the service.
+
+ ```bash
+-# Pull the public images to avoid build from source
+-docker pull forceless/deeppresenter-sandbox
+-docker pull forceless/deeppresenter-host
+-docker tag forceless/deeppresenter-sandbox deeppresenter-sandbox
+-docker tag forceless/deeppresenter-host deeppresenter-host
+-
+-# Or pull through the 1ms.run mirror
+-docker pull docker.1ms.run/forceless/deeppresenter-sandbox
+-docker pull docker.1ms.run/forceless/deeppresenter-host
+-docker tag docker.1ms.run/forceless/deeppresenter-sandbox deeppresenter-sandbox
+-docker tag docker.1ms.run/forceless/deeppresenter-host deeppresenter-host
+-
+-# Or build from source
+-docker build -t deeppresenter-sandbox -f deeppresenter/docker/SandBox.Dockerfile .
+-docker build -t deeppresenter-host -f deeppresenter/docker/Host.Dockerfile .
++profile=deeppresenter/docker/playwright-seccomp.json
++curl -fsSL https://raw.githubusercontent.com/microsoft/playwright/v1.66.0/utils/docker/seccomp_profile.json -o "$profile" &&
++  echo "cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849  $profile" | shasum -a 256 -c -
++```
+
+-# Start the host service
++Continue only if the checksum check succeeds.
++
++```bash
++# Build the sandbox on the dedicated daemon and the host on the Compose daemon.
++docker --host "unix://${DEEPPRESENTER_SANDBOX_SOCKET:?Set the absolute socket path}" build -t deeppresenter-sandbox -f deeppresenter/docker/SandBox.Dockerfile .
++docker compose build deeppresenter-host
++docker compose run --rm --no-deps deeppresenter-host python -m pytest -q -p no:cacheprovider tests/test_container_export.py
+ docker compose up -d
+ ```
+
+diff --git a/deeppresenter/docker/Host.Dockerfile b/deeppresenter/docker/Host.Dockerfile
+index 9bd56c8145d8b8b7860375ebf5d70986d25f660c..b825369dfc563c5a0870ae28e543aebf9c70848e 100644
+--- a/deeppresenter/docker/Host.Dockerfile
++++ b/deeppresenter/docker/Host.Dockerfile
+@@ -53,26 +53,30 @@ WORKDIR /usr/src/pptagent
+ COPY . .
+
+ RUN npm install --prefix deeppresenter/html2pptx --ignore-scripts && \
+-    npm exec --prefix deeppresenter/html2pptx playwright install chromium && \
+-    npm install --prefix /root/.cache/deeppresenter/html2pptx fast-glob minimist pptxgenjs playwright sharp
++    npm install --prefix /home/node/.cache/deeppresenter/html2pptx fast-glob minimist pptxgenjs playwright sharp
+
+ # Set environment variables
+ ENV PATH="/opt/.venv/bin:${PATH}" \
++    DEEPPRESENTER_CHROMIUM=/usr/bin/chromium \
+     PYTHONUNBUFFERED=1 \
++    UV_PYTHON_INSTALL_DIR="/opt/python" \
+     VIRTUAL_ENV="/opt/.venv" \
+     DEEPPRESENTER_WORKSPACE_BASE="/opt/workspace"
+
+-# Create Python virtual environment and install packages
+-RUN uv venv --python 3.13 $VIRTUAL_ENV && \
++# Keep the interpreter outside root's home so the node user can run the venv.
++# Python 3.12 has wheels for the project's NumPy 1.x constraint.
++RUN uv venv --python 3.12 $VIRTUAL_ENV && \
+     uv pip install -e .
+
+-# Install Python Playwright browser binaries used by deeppresenter runtime.
+-RUN /opt/.venv/bin/playwright install chromium
+-RUN modelscope download --model forceless/fasttext-language-id
+-
++# Install PDF conversion tools and the Docker client.
+ RUN apt install -y poppler-utils
+ RUN apt install -y docker.io
+
+ RUN fc-cache -f
+
+-CMD ["bash", "-c", "umask 000 && python webui.py 0.0.0.0"]
++RUN mkdir -p /opt/workspace && chown -R node:node /opt/workspace /home/node/.cache deeppresenter
++USER node
++RUN test -x "$DEEPPRESENTER_CHROMIUM"
++RUN modelscope download --model forceless/fasttext-language-id
++
++CMD ["bash", "-c", "umask 077 && python webui.py 0.0.0.0"]
+diff --git a/deeppresenter/html2pptx/html2pptx.js b/deeppresenter/html2pptx/html2pptx.js
+index 5dbd241e70ac7ee343fe84fa9111ee9b90255b6c..d256e4a33266122f7701da8b31dc2c8d376b76a6 100644
+--- a/deeppresenter/html2pptx/html2pptx.js
++++ b/deeppresenter/html2pptx/html2pptx.js
+@@ -2838,7 +2838,10 @@ async function html2pptx(htmlFile, pres, options = {}) {
+
+   try {
+     const launchOptions = { env: { TMPDIR: tmpDir }, timeout: TIMEOUT_MS };
+-    if (process.platform === 'darwin') {
++    if (process.env.DEEPPRESENTER_CHROMIUM) {
++      launchOptions.executablePath = process.env.DEEPPRESENTER_CHROMIUM;
++      launchOptions.chromiumSandbox = true;
++    } else if (process.platform === 'darwin') {
+       launchOptions.channel = 'chrome';
+     }
+
+diff --git a/deeppresenter/tools/any2markdown.py b/deeppresenter/tools/any2markdown.py
+index 691fcd3a81ba1d9cc5ed6e0d52e3aab5111bf9e0..9162fead9c6c4e0a8a41da32316b8ab844056fe2 100644
+--- a/deeppresenter/tools/any2markdown.py
++++ b/deeppresenter/tools/any2markdown.py
+@@ -10,6 +10,7 @@ from PIL import Image
+
+ from deeppresenter.utils.log import set_logger, warning
+ from deeppresenter.utils.mineru_api import parse_pdf_offline, parse_pdf_online
++from deeppresenter.utils.workspace import workspace_path
+
+ mcp = FastMCP(name="Any2Markdown")
+
+@@ -45,12 +46,13 @@ async def convert_to_markdown(file_path: str, output_folder: str) -> dict:
+         The converted results, with file saved to the specified path
+     """
+
+-    output_path = Path(output_folder)
++    file_path = str(workspace_path(file_path))
++    if not Path(file_path).is_file():
++        raise FileNotFoundError(file_path)
++    output_path = workspace_path(output_folder)
+     output_path.mkdir(parents=True, exist_ok=True)
+-    assert len(list(output_path.iterdir())) == 0, (
+-        f"Output folder {output_folder} is not empty"
+-    )
+-    assert os.path.exists(file_path), f"Error: file {file_path} does not exist"
++    if any(output_path.iterdir()):
++        raise FileExistsError(f"Output folder {output_folder} is not empty")
+
+     markdown_file = output_path / f"{Path(file_path).stem}.md"
+
+@@ -59,11 +61,12 @@ async def convert_to_markdown(file_path: str, output_folder: str) -> dict:
+             await parse_pdf_online(file_path, str(output_path), MINERU_API_KEY)
+         elif MINERU_API_URL:
+             await parse_pdf_offline(file_path, str(output_path), MINERU_API_URL)
+-        for f in output_path.glob("*"):
+-            if f.name.lower().endswith(".md"):
+-                os.rename(f, str(markdown_file))
+-            elif f.name.lower().endswith((".json", ".pdf")):
+-                os.remove(f)
++        documents = [
++            item for item in output_path.iterdir() if item.suffix.lower() == ".md"
++        ]
++        if len(documents) != 1:
++            raise ValueError("Expected exactly one Markdown document from MinerU")
++        documents[0].rename(markdown_file)
+         with open(str(markdown_file), encoding="utf-8") as f:
+             markdown = f.read()
+     else:
+@@ -74,11 +77,9 @@ async def convert_to_markdown(file_path: str, output_folder: str) -> dict:
+
+     for match in re.findall(r"!\[.*?\]\((.*?)\)", markdown):
+         local_path = match.split()[0].strip("\"'")
+-        p = Path(local_path)
+-        if (output_path / local_path).exists():
+-            p = output_path / local_path
+-        if p.exists():
+-            markdown = markdown.replace(local_path, str(p.resolve()))
++        image = (output_path / local_path).resolve()
++        if image.is_relative_to(output_path) and image.is_file():
++            markdown = markdown.replace(local_path, str(image))
+     with open(str(markdown_file), "w", encoding="utf-8") as f:
+         f.write(markdown)
+
+diff --git a/deeppresenter/tools/tool_agents.py b/deeppresenter/tools/tool_agents.py
+index 816076df16f0e1a6b0d1c917e9d3ba36e70d517c..382f55325e4d17b796e94bbe688ebdd66568af88 100644
+--- a/deeppresenter/tools/tool_agents.py
++++ b/deeppresenter/tools/tool_agents.py
+@@ -10,6 +10,7 @@ from PIL import Image
+ from deeppresenter.utils.config import DeepPresenterConfig
+ from deeppresenter.utils.constants import PIXEL_MULTIPLE
+ from deeppresenter.utils.log import debug, set_logger
++from deeppresenter.utils.workspace import workspace_path
+
+ mcp = FastMCP(name="ToolAgents")
+
+@@ -27,6 +28,7 @@ if LLM_CONFIG.t2i_model is not None:
+         f"    path: Full path where the image should be saved"
+     )
+     async def image_generation(prompt: str, width: int, height: int, path: str) -> str:
++        path = str(workspace_path(path))
+         response = await LLM_CONFIG.t2i_model.generate_image(
+             prompt=prompt, width=width, height=height
+         )
+@@ -82,7 +84,9 @@ if LLM_CONFIG.vision_model is not None:
+         Returns:
+             The caption and size for the image
+         """
+-        assert Path(image_path).is_file(), f"Image path {image_path} does not exist"
++        image_path = str(workspace_path(image_path))
++        if not Path(image_path).is_file():
++            raise FileNotFoundError(image_path)
+         with Image.open(image_path) as img:
+             img.verify()
+             size = img.size
+@@ -135,9 +139,9 @@ if LLM_CONFIG.multiagent_mode:
+         Returns:
+             A structured summary report in Markdown format based on the task and document content
+         """
+-        assert Path(document_path).is_file(), (
+-            f"Document path {document_path} does not exist"
+-        )
++        document_path = str(workspace_path(document_path))
++        if not Path(document_path).is_file():
++            raise FileNotFoundError(document_path)
+         assert not is_binary(document_path), (
+             "Provided document is a binary file, expected text"
+         )
+diff --git a/deeppresenter/utils/mineru_api.py b/deeppresenter/utils/mineru_api.py
+index 40e233f9019341e6d11c1dfc063490584f958461..9c90b826a06453ec7fb3811399529c1e2eb475b3 100644
+--- a/deeppresenter/utils/mineru_api.py
++++ b/deeppresenter/utils/mineru_api.py
+@@ -1,8 +1,9 @@
+ import asyncio
+ import os
+-import tempfile
++import shutil
+ import zipfile
+-from pathlib import Path
++from io import BytesIO
++from pathlib import Path, PureWindowsPath
+
+ import aiohttp
+
+@@ -156,12 +157,12 @@ async def _raise_parsedoc_error(resp: aiohttp.ClientResponse) -> None:
+
+ def _extract_zip_bytes(content: bytes, output_path: str) -> None:
+     """Extract zip bytes into output_path."""
+-    with tempfile.NamedTemporaryFile(delete=False, suffix=".zip") as tmp:
+-        tmp.write(content)
+-        zip_path = tmp.name
+-
+-    with zipfile.ZipFile(zip_path, "r") as zip_ref:
++    root = Path(output_path).resolve()
++    with zipfile.ZipFile(BytesIO(content)) as zip_ref:
+         all_names = [name for name in zip_ref.namelist() if name.strip()]
++        for name in all_names:
++            if PureWindowsPath(name).anchor or "\\" in name or ".." in name.split("/"):
++                raise ValueError("Invalid archive path")
+         top_level = {name.split("/", 1)[0] for name in all_names}
+
+         if len(top_level) == 1 and all("/" in name for name in all_names):
+@@ -169,14 +170,19 @@ def _extract_zip_bytes(content: bytes, output_path: str) -> None:
+         else:
+             prefix = ""
+
++        files = {}
+         for member in zip_ref.infolist():
+-            if not member.is_dir():
+-                rel_path = (
+-                    member.filename.removeprefix(prefix) if prefix else member.filename
+-                )
+-                dest_path = os.path.join(output_path, rel_path)
+-                os.makedirs(os.path.dirname(dest_path), exist_ok=True)
+-                with zip_ref.open(member) as src, open(dest_path, "wb") as dst:
+-                    dst.write(src.read())
+-
+-    os.unlink(zip_path)
++            if member.is_dir():
++                continue
++            relative = member.filename.removeprefix(prefix)
++            target = (root / relative).resolve()
++            if PureWindowsPath(relative).anchor or not target.is_relative_to(root):
++                raise ValueError("Invalid archive destination")
++            if target in files or target.exists():
++                raise FileExistsError(target)
++            files[target] = member
++
++        for target, member in files.items():
++            target.parent.mkdir(parents=True, exist_ok=True)
++            with zip_ref.open(member) as source, target.open("xb") as destination:
++                shutil.copyfileobj(source, destination)
+diff --git a/deeppresenter/utils/webview.py b/deeppresenter/utils/webview.py
+index 3537f4dbb20598de8ea6d0a1d1f717eeaed3644c..73f726981d50901454776bdad60baa0d9f272508 100644
+--- a/deeppresenter/utils/webview.py
++++ b/deeppresenter/utils/webview.py
+@@ -1,4 +1,5 @@
+ import asyncio
++import os
+ import tempfile
+ from collections.abc import AsyncIterator, Iterable
+ from contextlib import asynccontextmanager
+@@ -23,7 +24,6 @@ from deeppresenter.utils.log import debug, error
+ FAKE_UA = UserAgent()
+
+ LAUNCH_ARGS = [
+-    "--no-sandbox",
+     "--disable-dev-shm-usage",
+     "--disable-gpu",
+     "--disable-blink-features=AutomationControlled",
+@@ -78,13 +78,15 @@ class PlaywrightConverter:
+                 PlaywrightConverter._playwright = await async_playwright().start()
+                 PlaywrightConverter._browser = (
+                     await PlaywrightConverter._playwright.chromium.launch(
+-                        headless=True, args=LAUNCH_ARGS
++                        headless=True,
++                        args=LAUNCH_ARGS,
++                        chromium_sandbox=True,
++                        executable_path=os.getenv("DEEPPRESENTER_CHROMIUM"),
+                     )
+                 )
+
+         self.context = await PlaywrightConverter._browser.new_context(
+             user_agent=FAKE_UA.random,
+-            bypass_csp=True,
+         )
+         await self.context.add_init_script(ANTI_DETECTION)
+         self.page = await self.context.new_page()
+@@ -176,7 +178,7 @@ async def convert_html_to_pptx(
+         raise FileNotFoundError(f"html2pptx CLI not found at {SCRIPT_PATH}")
+
+     validate_only = output_pptx is None
+-    output_path = None if validate_only else Path(output_pptx)
++    output_path = None if validate_only else Path(output_pptx).absolute()
+
+     html_dir: Path | None = None
+     html_files: list[str] = []
+diff --git a/deeppresenter/utils/workspace.py b/deeppresenter/utils/workspace.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..311a3c1656f411387382d187196c68e1e29b5748
+--- /dev/null
++++ b/deeppresenter/utils/workspace.py
+@@ -0,0 +1,10 @@
++import os
++from pathlib import Path
++
++
++def workspace_path(path: str) -> Path:
++    root = Path(os.environ["WORKSPACE"]).resolve(strict=True)
++    target = (root / path).resolve()
++    if not target.is_relative_to(root):
++        raise ValueError("Path outside the active workspace")
++    return target
+diff --git a/docker-compose.yml b/docker-compose.yml
+index dfba0e554099a98c86a485435ad8386b97e6d2c0..503a32b15b5a88fb053f60af4e75bea8951a406f 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -9,20 +9,26 @@ services:
+         no_proxy: ${no_proxy:-}
+     image: deeppresenter-host
+     container_name: deeppresenter-host
++    shm_size: 512m
++    security_opt:
++      - seccomp=./deeppresenter/docker/playwright-seccomp.json
+     ports:
+-      - "7861:7861"
++      - "127.0.0.1:7861:7861"
+     environment:
+       DEEPPRESENTER_HOST_WORKSPACE_BASE: ${PWD}/workspace
+       DEEPPRESENTER_WORKSPACE_BASE: /opt/workspace
+-      DEEPPRESENTER_LOG_LEVEL: 0 # 0: debug, 10: info, 20: warning
++      DEEPPRESENTER_LOG_LEVEL: 10
++      DEEPPRESENTER_WEB_USER: ${DEEPPRESENTER_WEB_USER:-admin}
++      DEEPPRESENTER_WEB_PASSWORD: ${DEEPPRESENTER_WEB_PASSWORD:?Set a Web UI password}
+     volumes:
+       - ./workspace:/opt/workspace
+-      - ./deeppresenter:/usr/src/pptagent/deeppresenter
+-      - /usr/src/pptagent/deeppresenter/html2pptx/node_modules
+-      - /var/run/docker.sock:/var/run/docker.sock
+-      - /usr/bin/docker:/usr/bin/docker:ro
+-      - $HOME/.cache/huggingface:/root/.cache/huggingface
+-      - $HOME/.cache/modelscope:/root/.cache/modelscope
++      - ./deeppresenter/config.yaml:/usr/src/pptagent/deeppresenter/config.yaml:ro
++      - ./deeppresenter/mcp.json:/usr/src/pptagent/deeppresenter/mcp.json:ro
++      - type: bind
++        source: ${DEEPPRESENTER_SANDBOX_SOCKET:?Specify a dedicated sandbox daemon socket}
++        target: /var/run/docker.sock
++        bind:
++          create_host_path: false
+
+ volumes:
+-  deeppresenter_workspace:
+\ No newline at end of file
++  deeppresenter_workspace:
+diff --git a/pptagent/apis.py b/pptagent/apis.py
+index f5647e6861b558f7c952da88653f8d3966087c40..1d4d1fa4e960b2ee99a720a39e2b5a4ea127bace 100644
+--- a/pptagent/apis.py
++++ b/pptagent/apis.py
+@@ -1,3 +1,4 @@
++import ast
+ import inspect
+ import re
+ import traceback
+@@ -23,7 +24,6 @@ from pptagent.utils import get_logger, runs_merge
+
+ logger = get_logger(__name__)
+ TABLE_REGEX = re.compile(r".*table_[0-9a-fA-F]{4}\.png$")
+-SAFE_EVAL_GLOBALS = {"__builtins__": {}}
+
+
+ class SlideRenderer(HTMLRenderer):
+@@ -47,6 +47,39 @@ class SlideEditError(Exception):
+     """
+
+
++def _parse_api_call(line: str) -> tuple[str, list[Any], dict[str, Any]]:
++    try:
++        call = ast.parse(line.strip(), mode="eval").body
++        if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
++            raise SlideEditError("Expected a direct API call.")
++        allowed = (
++            ast.Constant,
++            ast.List,
++            ast.Tuple,
++            ast.Dict,
++            ast.Set,
++            ast.Load,
++            ast.UnaryOp,
++            ast.USub,
++            ast.UAdd,
++        )
++        values = [*call.args, *(keyword.value for keyword in call.keywords)]
++        if any(
++            not isinstance(node, allowed)
++            for value in values
++            for node in ast.walk(value)
++        ):
++            raise SlideEditError("API arguments must be literals.")
++        kwargs = {}
++        for keyword in call.keywords:
++            if keyword.arg is None or keyword.arg in kwargs:
++                raise SlideEditError("Expected unique named arguments.")
++            kwargs[keyword.arg] = ast.literal_eval(keyword.value)
++        return call.func.id, [ast.literal_eval(arg) for arg in call.args], kwargs
++    except (SyntaxError, ValueError, TypeError, RecursionError) as error:
++        raise SlideEditError("Invalid literal API call.") from error
++
++
+ @dataclass
+ class HistoryMark:
+     """
+@@ -163,7 +196,7 @@ class CodeExecutor:
+                 if not self.function_regex.match(line):
+                     continue
+                 found_code = True
+-                func = line.split("(")[0]
++                func, args, kwargs = _parse_api_call(line)
+                 if func not in self.registered_functions:
+                     raise SlideEditError(f"The function {func} is not defined.")
+                 # only one of clone and del can be used in a row
+@@ -180,10 +213,10 @@ class CodeExecutor:
+                             "Each command must only perform one of these operations based on the quantity_change."
+                         )
+                 self.code_history.append([HistoryMark.CODE_RUN_ERROR, line, None])
+-                partial_func = partial(self.registered_functions[func], edit_slide)
+-                if func == "replace_image":
+-                    partial_func = partial(partial_func, doc)
+-                eval(line, SAFE_EVAL_GLOBALS, {func: partial_func})
++                context = (
++                    (edit_slide, doc) if func == "replace_image" else (edit_slide,)
++                )
++                self.registered_functions[func](*context, *args, **kwargs)
+                 self.code_history[-1][0] = HistoryMark.CODE_RUN_CORRECT
+             except Exception as e:
+                 if not isinstance(e, SlideEditError):
+diff --git a/pptagent/llms.py b/pptagent/llms.py
+index 6e41ab8d00087cc26801272690778cd22ae721cf..6cfc7674f05cb16c82fb3307bce37682457581da 100644
+--- a/pptagent/llms.py
++++ b/pptagent/llms.py
+@@ -1,7 +1,7 @@
+ import base64
+ import re
+ import threading
+-from dataclasses import dataclass
++from dataclasses import dataclass, field
+
+ from oaib import Auto
+ from openai import AsyncOpenAI, OpenAI
+@@ -24,6 +24,11 @@ class LLM:
+     base_url: str | None = None
+     api_key: str | None = None
+     timeout: int = 360
++    max_completion_tokens: int | None = field(default=None, kw_only=True)
++
++    def _apply_budget(self, options: dict) -> None:
++        if self.max_completion_tokens is not None and "max_tokens" not in options:
++            options.setdefault("max_completion_tokens", self.max_completion_tokens)
+
+     def __post_init__(self):
+         self.client = OpenAI(
+@@ -59,6 +64,7 @@ class LLM:
+         """
+         if history is None:
+             history = []
++        self._apply_budget(client_kwargs)
+         system, message = self.format_message(content, images, system_message)
+         try:
+             if response_format is not None:
+@@ -205,6 +211,7 @@ class LLM:
+         """
+         return AsyncLLM(
+             model=self.model,
++            max_completion_tokens=self.max_completion_tokens,
+             base_url=self.base_url,
+             api_key=self.api_key,
+             timeout=self.timeout,
+@@ -267,6 +274,7 @@ class AsyncLLM(LLM):
+         Returns:
+             Union[str, Dict, List, Tuple]: The response from the model.
+         """
++        self._apply_budget(client_kwargs)
+         if self.use_batch and threading.current_thread() is threading.main_thread():
+             self.batch = Auto(
+                 base_url=self.base_url,
+@@ -379,7 +387,13 @@ class AsyncLLM(LLM):
+         """
+         Convert the AsyncLLM to a synchronous LLM.
+         """
+-        return LLM(model=self.model, base_url=self.base_url, api_key=self.api_key)
++        return LLM(
++            model=self.model,
++            base_url=self.base_url,
++            api_key=self.api_key,
++            timeout=self.timeout,
++            max_completion_tokens=self.max_completion_tokens,
++        )
+
+
+ def get_model_abbr(llms: LLM | list[LLM]) -> str:
+diff --git a/pptagent/mcp_server.py b/pptagent/mcp_server.py
+index e7c45e9e32df6d314921759335a8910b20c01b38..4839fcfd693de954d124d532484b9feb04997612 100644
+--- a/pptagent/mcp_server.py
++++ b/pptagent/mcp_server.py
+@@ -79,9 +79,16 @@ class PPTAgentServer(PPTAgent):
+                 model=endpoint.model,
+                 base_url=endpoint.base_url,
+                 api_key=endpoint.api_key,
++                max_completion_tokens=endpoint.sampling_parameters.get(
++                    "max_completion_tokens"
++                ),
+             )
+         else:
+             raise Exception("Please set the valid endpoint for the model correctly")
++        if budget := os.getenv("PPTAGENT_MAX_COMPLETION_TOKENS"):
++            model.max_completion_tokens = int(budget)
++            if model.max_completion_tokens <= 0:
++                raise ValueError("PPTAGENT_MAX_COMPLETION_TOKENS must be positive")
+         workspace = os.getenv("WORKSPACE", None)
+         if workspace is not None:
+             os.chdir(workspace)
+diff --git a/pptagent/utils.py b/pptagent/utils.py
+index 2e84ac39db2032f747aee5608698aed5ab5a042f..c70a29561511cd7e7a038bc96d2ffbf784e0d3bb 100644
+--- a/pptagent/utils.py
++++ b/pptagent/utils.py
+@@ -3,6 +3,7 @@ import io
+ import json
+ import logging
+ import os
++import re
+ import shutil
+ import subprocess
+ import tempfile
+@@ -16,6 +17,7 @@ from typing import Any
+
+ import json_repair
+ import Levenshtein
++from bs4 import BeautifulSoup
+ from html2image import Html2Image
+ from pdf2image import convert_from_path
+ from PIL import Image as PILImage
+@@ -356,7 +358,42 @@ def manual_scan_crop(img_path: str):
+         cropped_img.save(img_path)
+
+
+-def get_html_table_image(html: str, output_path: str, css: str = None):
++def _table_markup(html: str, css: str | None) -> tuple[str, str]:
++    if css and re.search(r"[<>@\\]|/\*|url\s*\(|image-set\s*\(", css, re.IGNORECASE):
++        raise ValueError("Table CSS must contain only local styles")
++    soup = BeautifulSoup(html, "html.parser")
++    allowed = {
++        "table",
++        "thead",
++        "tbody",
++        "tfoot",
++        "tr",
++        "th",
++        "td",
++        "caption",
++        "b",
++        "i",
++        "strong",
++        "em",
++        "br",
++        "p",
++        "span",
++        "code",
++    }
++    for tag in soup.find_all(True):
++        if tag.name not in allowed:
++            tag.unwrap()
++            continue
++        tag.attrs = {
++            key: value
++            for key, value in tag.attrs.items()
++            if key in {"rowspan", "colspan", "class", "align"}
++        }
++    policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
++    return policy + str(soup), css or TABLE_CSS
++
++
++def get_html_table_image(html: str, output_path: str, css: str | None = None) -> None:
+     """
+     Convert a html table to the image
+
+@@ -367,8 +404,7 @@ def get_html_table_image(html: str, output_path: str, css: str = None):
+     Returns:
+     str: The path of the generated image
+     """
+-    if css is None:
+-        css = TABLE_CSS
++    html, css = _table_markup(html, css)
+     output_file = resolve_path_in_workspace(output_path)
+     parent_dir, base_name = os.path.split(output_file)
+
+@@ -378,7 +414,7 @@ def get_html_table_image(html: str, output_path: str, css: str = None):
+     hti = Html2Image(
+         disable_logging=True,
+         output_path=parent_dir if parent_dir else ".",
+-        custom_flags=["--no-sandbox", "--headless", "--disable-gpu"],
++        custom_flags=["--headless", "--disable-gpu"],
+     )
+     hti.browser.use_new_headless = None
+     hti.screenshot(
+diff --git a/tests/test_container_export.py b/tests/test_container_export.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9215c2b14b75390f3ed3dc264a20889579708a55
+--- /dev/null
++++ b/tests/test_container_export.py
+@@ -0,0 +1,31 @@
++import os
++from zipfile import ZipFile
++
++import pytest
++from pypdf import PdfReader
++
++from deeppresenter.utils.webview import PlaywrightConverter, convert_html_to_pptx
++
++
++@pytest.mark.skipif(
++    not os.getenv("DEEPPRESENTER_CHROMIUM"), reason="requires the host image browser"
++)
++@pytest.mark.asyncio
++async def test_container_export(tmp_path, monkeypatch):
++    monkeypatch.chdir(tmp_path)
++    source = tmp_path / "slide.html"
++    source.write_text(
++        '<html><body style="width:1280px;height:720px;margin:0">'
++        '<h1>Export 263</h1></body></html>'
++    )
++    pdf = tmp_path / "preview.pdf"
++    try:
++        async with PlaywrightConverter() as converter:
++            await converter.convert_to_pdf([source], pdf, "16:9")
++        assert "263" in PdfReader(pdf).pages[0].extract_text()
++        assert any(image.stat().st_size for image in tmp_path.rglob("*.jpg"))
++    finally:
++        await PlaywrightConverter.shutdown()
++    await convert_html_to_pptx(source, "out.pptx")
++    with ZipFile("out.pptx") as deck:
++        assert b"Export 263" in deck.read("ppt/slides/slide1.xml")
+diff --git a/tests/test_conversion.py b/tests/test_conversion.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3bd57702296ef38aad6578922b5a86a44b03ffcb
+--- /dev/null
++++ b/tests/test_conversion.py
+@@ -0,0 +1,53 @@
++from pathlib import Path
++
++import pytest
++
++from deeppresenter.tools import any2markdown
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("count", [0, 1, 2])
++async def test_mineru_documents(tmp_path, monkeypatch, count):
++    monkeypatch.setenv("WORKSPACE", str(tmp_path))
++    monkeypatch.setattr(any2markdown, "MINERU_API_KEY", None)
++    monkeypatch.setattr(any2markdown, "MINERU_API_URL", "mock")
++    (tmp_path / "report.pdf").touch()
++    output = tmp_path / "result"
++
++    async def parse(source, destination, url):
++        for index in range(count):
++            (Path(destination) / f"page{index}.md").write_text(str(index))
++        (Path(destination) / "metadata.json").write_text("{}")
++
++    monkeypatch.setattr(any2markdown, "parse_pdf_offline", parse)
++    convert = any2markdown.convert_to_markdown.fn
++    if count == 1:
++        result = await convert("report.pdf", "result")
++        assert Path(result["markdown_file"]) == output / "report.md"
++        assert (output / "report.md").read_text() == "0"
++    else:
++        with pytest.raises(ValueError, match="exactly one"):
++            await convert("report.pdf", "result")
++        assert not (output / "report.md").exists()
++        for index in range(count):
++            assert (output / f"page{index}.md").read_text() == str(index)
++    assert (output / "metadata.json").read_text() == "{}"
++
++
++@pytest.mark.asyncio
++async def test_pptx_output_relative_to_caller(tmp_path, monkeypatch):
++    from unittest.mock import AsyncMock
++
++    from deeppresenter.utils import webview
++
++    monkeypatch.chdir(tmp_path)
++    source = tmp_path / "slide.html"
++    source.write_text("<h1>Example</h1>")
++    process = AsyncMock(returncode=0)
++    process.communicate.return_value = (b"", b"")
++    launch = AsyncMock(return_value=process)
++    monkeypatch.setattr(webview.asyncio, "create_subprocess_exec", launch)
++    await webview.convert_html_to_pptx(source, "out/deck.pptx")
++    args = launch.await_args.args
++    assert args[args.index("--output") + 1] == str(tmp_path / "out/deck.pptx")
++    assert (tmp_path / "out").is_dir()
+diff --git a/tests/test_slide_inputs.py b/tests/test_slide_inputs.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6188a90e0928c1052012480361ff2509cc9e569c
+--- /dev/null
++++ b/tests/test_slide_inputs.py
+@@ -0,0 +1,129 @@
++from types import SimpleNamespace
++from unittest.mock import AsyncMock, Mock
++
++import pytest
++
++from pptagent.apis import CodeExecutor, SlideEditError, _parse_api_call
++from pptagent.llms import LLM
++from pptagent.utils import _table_markup
++
++
++def test_literal_arguments() -> None:
++    assert _parse_api_call("edit_item(-1, text='hello', data=[True, None])") == (
++        "edit_item",
++        [-1],
++        {"text": "hello", "data": [True, None]},
++    )
++
++
++@pytest.mark.parametrize(
++    "text",
++    [
++        "edit_item(name)",
++        "edit_item(other())",
++        "edit_item(*[])",
++        "edit_item(**{})",
++        "edit_item(a=1, a=2)",
++        "item.edit(1)",
++        "edit_item(1) + 2",
++        "edit_item([1][0])",
++    ],
++)
++def test_invalid_calls(text: str) -> None:
++    with pytest.raises(SlideEditError):
++        _parse_api_call(text)
++
++
++def test_image_context() -> None:
++    executor = CodeExecutor(1)
++    handler = Mock()
++    executor.registered_functions = {"replace_image": handler}
++    slide = SimpleNamespace(slide_idx=1)
++    document = object()
++    assert (
++        executor.execute_actions(
++            "replace_image(2, path='a.png')", slide, document, True
++        )
++        is None
++    )
++    handler.assert_called_once_with(slide, document, 2, path="a.png")
++
++
++def test_static_table() -> None:
++    markup, css = _table_markup(
++        '<table onclick="x"><tr><td>A</td></tr></table>', "td {color: red}"
++    )
++    assert "<td>A</td>" in markup and "onclick" not in markup
++    assert "Content-Security-Policy" in markup and css == "td {color: red}"
++    for invalid in ("</style>", "@import", "td {background: url(example)}"):
++        with pytest.raises(ValueError):
++            _table_markup("", invalid)
++
++
++@pytest.mark.asyncio
++async def test_budget_requests() -> None:
++    model = LLM(model="sample", api_key="test", max_completion_tokens=512)
++    response = SimpleNamespace(
++        choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))]
++    )
++    model.client.chat.completions.create = Mock(return_value=response)
++    model("hello")
++    assert (
++        model.client.chat.completions.create.call_args.kwargs["max_completion_tokens"]
++        == 512
++    )
++    asynchronous = model.to_async()
++    asynchronous.client.chat.completions.create = AsyncMock(return_value=response)
++    await asynchronous("hello", max_completion_tokens=64)
++    assert (
++        asynchronous.client.chat.completions.create.call_args.kwargs[
++            "max_completion_tokens"
++        ]
++        == 64
++    )
++
++
++def test_budget_precedence() -> None:
++    model = LLM(model="sample", api_key="test", max_completion_tokens=512)
++    converted = model.to_async().to_sync()
++    options = {}
++    converted._apply_budget(options)
++    assert options == {"max_completion_tokens": 512}
++    for key in ("max_tokens", "max_completion_tokens"):
++        options = {key: 128}
++        model._apply_budget(options)
++        assert options == {key: 128}
++
++
++@pytest.mark.asyncio
++async def test_batch_budget(monkeypatch):
++    from pptagent.llms import AsyncLLM
++
++    batch = AsyncMock()
++    batch.run.return_value = {
++        "result": [
++            {
++                "id": "sample",
++                "created": 1,
++                "model": "sample",
++                "object": "chat.completion",
++                "choices": [
++                    {
++                        "index": 0,
++                        "finish_reason": "stop",
++                        "message": {"role": "assistant", "content": "ok"},
++                    }
++                ],
++            }
++        ]
++    }
++    monkeypatch.setattr("pptagent.llms.Auto", Mock(return_value=batch))
++    model = AsyncLLM(
++        model="sample", api_key="test", max_completion_tokens=512, use_batch=True
++    )
++    assert await model("hello") == "ok"
++    assert batch.add.await_args.kwargs["max_completion_tokens"] == 512
++    await model("hello", max_tokens=32)
++    options = batch.add.await_args.kwargs
++    assert options["max_tokens"] == 32
++    assert "max_completion_tokens" not in options
+diff --git a/tests/test_workspace.py b/tests/test_workspace.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..68ac878c999db423f38cec734015c839f74497a5
+--- /dev/null
++++ b/tests/test_workspace.py
+@@ -0,0 +1,63 @@
++from io import BytesIO
++from pathlib import Path
++from zipfile import ZipFile
++
++import pytest
++
++from deeppresenter.utils.mineru_api import _extract_zip_bytes
++from deeppresenter.utils.workspace import workspace_path
++
++
++def archive(*names: str) -> bytes:
++    content = BytesIO()
++    with ZipFile(content, "w") as result:
++        for name in names:
++            result.writestr(name, "sample")
++    return content.getvalue()
++
++
++def test_workspace_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
++    root = tmp_path / "workspace"
++    root.mkdir()
++    monkeypatch.setenv("WORKSPACE", str(root))
++    (root / "link").symlink_to(tmp_path, target_is_directory=True)
++    assert workspace_path("images/file") == root / "images/file"
++    assert workspace_path(str(root / "file")) == root / "file"
++    for path in ("../other", "link/file", str(tmp_path / "other")):
++        with pytest.raises(ValueError):
++            workspace_path(path)
++
++
++@pytest.mark.parametrize(
++    "name", ["../file", "/file", "folder/../file", "C:/file", r"folder\file"]
++)
++def test_invalid_member(tmp_path: Path, name: str) -> None:
++    with pytest.raises(ValueError):
++        _extract_zip_bytes(archive(name), str(tmp_path))
++    assert not list(tmp_path.iterdir())
++
++
++def test_archive_preflight(tmp_path: Path) -> None:
++    root = tmp_path / "output"
++    root.mkdir()
++    (root / "link").symlink_to(tmp_path, target_is_directory=True)
++    with pytest.raises(ValueError):
++        _extract_zip_bytes(archive("first.md", "link/file"), str(root))
++    assert not (root / "first.md").exists()
++    assert not (tmp_path / "file").exists()
++
++
++def test_duplicate_names(tmp_path: Path) -> None:
++    with pytest.raises(FileExistsError):
++        _extract_zip_bytes(archive("file.md", "./file.md"), str(tmp_path))
++    assert not list(tmp_path.iterdir())
++
++
++def test_preserve_files(tmp_path: Path) -> None:
++    _extract_zip_bytes(archive("doc/first.md", "doc/images/chart.png"), str(tmp_path))
++    assert (tmp_path / "images/chart.png").read_text() == "sample"
++    existing = tmp_path / "first.md"
++    existing.write_text("original")
++    with pytest.raises(FileExistsError):
++        _extract_zip_bytes(archive("first.md"), str(tmp_path))
++    assert existing.read_text() == "original"
+diff --git a/webui.py b/webui.py
+index 8ce7c0d34f3f833436885a1c6971996238aca7dc..4d24e1342438b4692d9c4a16b8e914ddadfa0440 100644
+--- a/webui.py
++++ b/webui.py
+@@ -1,3 +1,4 @@
++import os
+ import sys
+ import time
+ import uuid
+@@ -418,6 +419,9 @@ class ChatDemo:
+ if __name__ == "__main__":
+     import warnings
+
++    password = os.getenv("DEEPPRESENTER_WEB_PASSWORD")
++    if not password:
++        raise SystemExit("Set DEEPPRESENTER_WEB_PASSWORD before starting the Web UI")
+     chat_demo = ChatDemo()
+     demo = chat_demo.create_interface()
+
+@@ -431,7 +435,8 @@ if __name__ == "__main__":
+     serve_url = "localhost" if len(sys.argv) == 1 else sys.argv[1]
+     print("Please visit http://localhost:7861")
+     demo.launch(
+-        debug=True,
++        auth=(os.getenv("DEEPPRESENTER_WEB_USER", "admin"), password),
++        debug=False,
+         server_name=serve_url,
+         server_port=7861,
+         share=False,
