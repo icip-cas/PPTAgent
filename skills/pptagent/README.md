@@ -279,6 +279,23 @@ The Token Plan link opens the service console; it is not an API endpoint. Use th
 
 Run `.venv/bin/python scripts/pptagent.py doctor` from the skill directory to check local dependencies and required settings. It does not make an API request; the first `review-slides` call checks the actual endpoint. See the [text-mode guide](references/text.md) for the review response format.
 
+#### DemonRoute (optional)
+
+You can use [DemonRoute](https://demonroute.com/docs) for visual review without changing the model that writes your slides. In `skills/pptagent/config.yaml`, set `mode` to `text` and replace the `visual` section with:
+
+```yaml
+mode: text
+
+visual:
+  base_url: "https://api.demonroute.com/v1"
+  model: "<image-capable-model-id>"
+  api_key_env: DEMONROUTE_API_KEY
+```
+
+Set `DEMONROUTE_API_KEY` in `skills/pptagent/.env` or your environment. Replace the placeholder with the exact ID from the [model catalog](https://demonroute.com/models). If you choose an abliterated Qwen build, confirm that its hosted endpoint accepts `image_url` inputs. A text-only endpoint cannot review slide images.
+
+Try `review-slides` on a non-sensitive deck first. The skill sends rendered slides to DemonRoute for `review-slides` and contact sheets for `review-deck`. Check that the model returns the [required review JSON](references/text.md).
+
 ### OpenCode setup
 
 Complete [Quick Start](#quick-start), using `--client opencode`. Confirm that
