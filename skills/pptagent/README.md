@@ -31,7 +31,7 @@
 </table>
 
 > [!TIP]
-> Start with [Sage S2.1 Flash](#try-sage) for both authoring and visual review. If your host only accepts text, follow the [external reviewer setup](#visual-review).
+> We recommend a native multimodal model such as [Sage S2.1 Flash](#try-sage) for both authoring and visual review. You can also pair a text-only or multimodal authoring model with an [external visual reviewer](#visual-review).
 
 <a id="quick-start"></a>
 
@@ -261,7 +261,7 @@ Keep the presentation at 6 slides, then rebuild and review the updated deck.
 
 ## Configuration ⚙️
 
-If your host model can view images, start with the default multimodal mode. For text-only models, such as Atria or text models in the GLM family, use `mode: text` and configure an external visual model to review the slides. MinerU and search are optional additions for better PDF extraction and source gathering.
+The `mode` setting selects how slides are reviewed, not which model writes them. Use the default `multimodal` mode for native image review. Choose `text` if your host cannot view images or you prefer a separate reviewer. MinerU and search are optional additions for better PDF extraction and source gathering.
 
 | Capability | When it helps | Where to configure it |
 | --- | --- | --- |
@@ -278,7 +278,7 @@ Your authoring model, such as [Sage](#try-sage), stays in the host's configurati
 | Mode | Visual reviewer | Setup |
 | --- | --- | --- |
 | **Multimodal — default** | An image-capable host model using its image viewer | Uses the defaults; no local configuration needed. |
-| **Text — for text-only models** | An external visual model | Set `mode: text` and configure an image-capable OpenAI-compatible endpoint and its API key. |
+| **External review — text-only or multimodal host** | A separate vision model | Set `mode: text` and configure an image-capable OpenAI-compatible endpoint and its API key. |
 
 In text mode, the skill sends rendered slides to the visual API and returns review results to your host model. The optional document and search MCP servers below help the host gather source material.
 
@@ -327,7 +327,7 @@ opencode debug skill
 ```
 
 For [Sage in multimodal mode](#try-sage), skip the visual MCP setup below and [start a presentation](#try-it).
-For a text-only host, first configure the visual endpoint above, then initialize
+For external review with either type of host, first configure the visual endpoint above, then initialize
 a separate presentation workspace:
 
 ```bash

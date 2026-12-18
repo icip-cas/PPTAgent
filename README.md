@@ -12,9 +12,12 @@
 >
 > Create, revise, and visually review editable PowerPoint decks with your coding agent.
 >
-> **[Install the Skill →](#install-skill)** · **[Use Sage S2.1 Flash →](#quick-start)**
->
-> Start with one multimodal model for writing and visual review. [Text-only models](skills/pptagent/README.md#try-atria) can use a separate reviewer.
+> **[Install the Skill →](#install-skill)** · **[Quick Start →](#quick-start)**
+
+| Setup | Who writes the slides? | Who reviews the rendered slides? |
+| --- | --- | --- |
+| **[Native multimodal](#native-multimodal) (recommended)** | A native multimodal model such as [Sage S2.1 Flash](https://internlm.github.io/Sage-S2.1-Flash/) | The same model, using your agent's image viewer |
+| **[External visual reviewer](#external-reviewer)** | A text-only or native multimodal model | A separate vision model you configure |
 
 > [!IMPORTANT]
 > **Looking for the previous runtime or reproducing the research papers?** Use
@@ -104,34 +107,48 @@ The installer prepares Node dependencies and registers the skill for the selecte
 .venv/bin/python scripts/pptagent.py doctor
 ```
 
-For OpenCode, continue with the [Sage multimodal setup](skills/pptagent/README.md#try-sage).
-
 <a id="quick-start"></a>
 
-## Quick Start with Sage S2.1 Flash 🚀
+## Quick Start 🚀
 
-Use [Sage S2.1 Flash](https://internlm.github.io/Sage-S2.1-Flash/) as your coding agent's multimodal model. Sage writes the slides, inspects the rendered images through the agent's image viewer, and revises the deck. You do not need a separate visual API key or review server.
-
-### 1. Connect Sage to your coding agent
-
-After installation, open a separate task folder:
+After installation, open a separate task folder and choose **one** of the two setups below.
 
 ```bash
 mkdir -p ~/pptagent-demo
 cd ~/pptagent-demo
 ```
 
-Select Sage S2.1 Flash in your client with image input and tool calling enabled. For a project-level configuration, follow the [Sage setup example for OpenCode](skills/pptagent/README.md#try-sage). The model and credentials belong in your client, not the skill's `visual` settings.
+<a id="native-multimodal"></a>
 
-### 2. Keep multimodal review enabled
+### Option 1: Native multimodal model (recommended)
 
-New installations already use `mode: multimodal`. If you previously used a text-only model, change `mode` in `skills/pptagent/config.yaml` to `multimodal` and start a fresh session. Confirm the agent can open a local image and describe it before asking it to review the deck.
+Start with **Sage S2.1 Flash** or another native multimodal model. One model writes the slides, inspects the rendered images, and revises the deck. You don't need a separate reviewer or visual API key.
 
-If your client cannot pass images to the model, use the [Atria and external reviewer workflow](skills/pptagent/README.md#try-atria) instead.
+1. Select the model in your coding agent with image input and tool calling enabled. See the [Sage setup for OpenCode](skills/pptagent/README.md#try-sage).
+2. Keep the default `mode: multimodal`. If you previously configured an external reviewer, change `mode` in `skills/pptagent/config.yaml` to `multimodal` and start a fresh session.
+3. Ask the agent to open a local image and describe a visible detail. If it can, [create your first presentation](#first-presentation).
 
-### 3. Create your first presentation
+<a id="external-reviewer"></a>
 
-Send this request in your Sage session:
+### Option 2: Text or native multimodal model + external vision model
+
+Choose this if your agent cannot view images or you want a second model to review the deck. Keep your authoring model (for example, Atria or Sage) in the coding agent. Set `mode: text` in `skills/pptagent/config.yaml` to route reviews to the external model, even when the authoring model is multimodal.
+
+```yaml
+mode: text
+visual:
+  base_url: "<OpenAI-compatible API prefix>"
+  model: "<vision model ID>"
+  api_key_env: VISUAL_API_KEY
+```
+
+Set `VISUAL_API_KEY` in `skills/pptagent/.env` or your environment. The reviewer receives rendered slides and contact sheets from the exported deck. See the [external reviewer setup](skills/pptagent/README.md#visual-review) or the [Atria walkthrough](skills/pptagent/README.md#try-atria).
+
+<a id="first-presentation"></a>
+
+### Create your first presentation
+
+With either setup, send this request in your coding agent:
 
 ```text
 Use the pptagent skill to create a 6-slide presentation about how our
