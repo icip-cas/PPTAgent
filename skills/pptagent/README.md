@@ -31,7 +31,7 @@
 </table>
 
 > [!TIP]
-> You can use a multimodal vision model as a multimodal reviewer and apply for an API token through the [Duanyan (端砚) Token Plan](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=1). We recommend `deepseek-v4-flash-vision` as the multimodal model. [Setup guide →](#visual-review)
+> Start with [Sage S2.1 Flash](#try-sage) for both authoring and visual review. If your host only accepts text, follow the [external reviewer setup](#visual-review).
 
 <a id="quick-start"></a>
 
@@ -75,9 +75,47 @@ uv pip install --python .venv/bin/python -r requirements.txt
 
 The installer prepares Node dependencies and registers this directory with the selected host. Keep the skill directory in place. Its tools use the local virtual environment, so your host does not need to activate it. OpenCode installs a small routing entry at `~/.config/opencode/skills/pptagent`; restart the client after registration.
 
+<a id="try-sage"></a>
+
+## Start with Sage S2.1 Flash
+
+Choose [Sage S2.1 Flash](https://internlm.github.io/Sage-S2.1-Flash/) as the host model in your coding agent. Use a deployment that supports image inputs and tool calls. PPTAgent defaults to `mode: multimodal`: the agent opens the slide renders and the exported deck's contact sheets itself. No `VISUAL_API_KEY` or visual MCP server is needed.
+
+If you already have `skills/pptagent/config.yaml`, set its top-level `mode` to `multimodal`. Otherwise, leave the skill configuration files alone.
+
+### OpenCode example
+
+For a Sage deployment with an OpenAI-compatible Chat Completions endpoint, merge this example into `opencode.json` in your presentation workspace. Replace both occurrences of `SAGE_MODEL_ID` with the exact model ID from your provider. The `model` field selects Sage by default for this project.
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "sage/SAGE_MODEL_ID",
+  "provider": {
+    "sage": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Sage",
+      "options": {
+        "baseURL": "{env:SAGE_BASE_URL}",
+        "apiKey": "{env:SAGE_API_KEY}"
+      },
+      "models": {
+        "SAGE_MODEL_ID": {
+          "name": "Sage S2.1 Flash",
+          "tool_call": true,
+          "modalities": { "input": ["text", "image"], "output": ["text"] }
+        }
+      }
+    }
+  }
+}
+```
+
+Set `SAGE_BASE_URL` to your provider's API prefix (including `/v1` if required, without `/chat/completions`) and `SAGE_API_KEY` to your key in the launch environment. Keep secrets out of `opencode.json`. Run `opencode` from the workspace and ask Sage to open a local image and describe a visible detail. If it can see the image, [create your first deck](#try-it). If it cannot, check the endpoint's image support and the client's file permissions before proceeding.
+
 <a id="try-atria"></a>
 
-## Try Atria Dawn Preview ✨
+## Alternative: Atria Dawn Preview with an external reviewer
 
 The example below connects **Atria Dawn Preview** to Claude Code or Codex to develop the content and author slide HTML. As a text-only model, Atria uses the [text workflow](#visual-review): set `mode: text` and configure a visual model to review the rendered slides.
 
@@ -231,7 +269,7 @@ If your host model can view images, start with the default multimodal mode. For 
 | **MinerU — optional** | Extract text, tables, formulas, and figures from scanned or complex PDFs. | The host's document-conversion MCP server, using `MINERU_API_KEY` or `MINERU_API_URL`. |
 | **Search — optional** | Find recent facts, supporting sources, and images for research-heavy presentations. | The host's existing search tools or a search MCP server, using Tavily or SerpAPI. |
 
-Your authoring model, such as [Atria](#try-atria), stays in the host's configuration. The skill directly configures visual review; document parsing and retrieval are tools your host can call while preparing the slides.
+Your authoring model, such as [Sage](#try-sage), stays in the host's configuration. Only text mode uses the skill's `visual` endpoint. Document parsing and retrieval are tools your host can call while preparing the slides.
 
 <a id="visual-review"></a>
 
@@ -288,7 +326,7 @@ OpenCode discovers the skill:
 opencode debug skill
 ```
 
-The host model and API provider remain in your normal OpenCode configuration.
+For [Sage in multimodal mode](#try-sage), skip the visual MCP setup below and [start a presentation](#try-it).
 For a text-only host, first configure the visual endpoint above, then initialize
 a separate presentation workspace:
 

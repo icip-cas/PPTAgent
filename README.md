@@ -12,11 +12,9 @@
 >
 > Create, revise, and visually review editable PowerPoint decks with your coding agent.
 >
-> **[Install the Skill →](#install-skill)** · **[Use Atria Dawn Preview →](#quick-start)**
+> **[Install the Skill →](#install-skill)** · **[Use Sage S2.1 Flash →](#quick-start)**
 >
-> **Free Token Plan:** [Discovery](https://discovery-home.intern-ai.org.cn/) · [Atria API](https://api.atria-asi.ai/)
->
-> You can use a multimodal vision model as a multimodal reviewer and apply for an API token through the [Duanyan (端砚) Token Plan](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=1). We recommend `deepseek-v4-flash-vision` as the multimodal model. [Setup guide →](skills/pptagent/README.md#visual-review)
+> Start with one multimodal model for writing and visual review. [Text-only models](skills/pptagent/README.md#try-atria) can use a separate reviewer.
 
 > [!IMPORTANT]
 > **Looking for the previous runtime or reproducing the research papers?** Use
@@ -106,82 +104,34 @@ The installer prepares Node dependencies and registers the skill for the selecte
 .venv/bin/python scripts/pptagent.py doctor
 ```
 
-For OpenCode visual MCP configuration and the complete workflow, continue with
-the [OpenCode setup guide](skills/pptagent/README.md#opencode-setup).
+For OpenCode, continue with the [Sage multimodal setup](skills/pptagent/README.md#try-sage).
 
 <a id="quick-start"></a>
 
-## Quick Start with Atria Dawn Preview 🚀
+## Quick Start with Sage S2.1 Flash 🚀
 
-This example uses **Atria Dawn Preview** to write and revise the slides, with an external visual model to review them. Complete the installation above, then create an API key in the [Atria console](https://api.atria-asi.ai/console/keys).
+Use [Sage S2.1 Flash](https://internlm.github.io/Sage-S2.1-Flash/) as your coding agent's multimodal model. Sage writes the slides, inspects the rendered images through the agent's image viewer, and revises the deck. You do not need a separate visual API key or review server.
 
-### 1. Set up text-mode visual review
+### 1. Connect Sage to your coding agent
 
-You can use a multimodal vision model as a multimodal reviewer and apply for an API token through the [Duanyan (端砚) Token Plan](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=1). We recommend `deepseek-v4-flash-vision` as the multimodal model.
-
-In `skills/pptagent/config.yaml`, use the example below and replace `base_url` with the OpenAI-compatible API base URL shown in your Duanyan console:
-
-```yaml
-mode: text
-visual:
-  base_url: "<OpenAI-compatible API base URL from the Duanyan console>"
-  model: "deepseek-v4-flash-vision"
-  api_key_env: VISUAL_API_KEY
-  timeout_seconds: 300
-delivery:
-  mode: strict
-```
-
-Save your Duanyan API key in `skills/pptagent/.env`:
-
-```dotenv
-VISUAL_API_KEY=<your-duanyan-api-key>
-```
-
-Atria writes the slides through the text workflow; `deepseek-v4-flash-vision` reviews the rendered images. The skill appends `/chat/completions` to `base_url`; use the API prefix from the console, not the Token Plan webpage URL. With an image-capable host model, you can use `mode: multimodal` instead. See [visual review configuration](skills/pptagent/README.md#visual-review) for details.
-
-### 2. Launch your coding agent with Atria
-
-Set your Atria key and open a separate task folder:
+After installation, open a separate task folder:
 
 ```bash
-export ATRIA_API_KEY="<your-atria-api-key>"
 mkdir -p ~/pptagent-demo
 cd ~/pptagent-demo
 ```
 
-Choose the client you registered during installation.
+Select Sage S2.1 Flash in your client with image input and tool calling enabled. For a project-level configuration, follow the [Sage setup example for OpenCode](skills/pptagent/README.md#try-sage). The model and credentials belong in your client, not the skill's `visual` settings.
 
-**Claude Code** — launch through Atria's Messages API:
+### 2. Keep multimodal review enabled
 
-```bash
-ANTHROPIC_BASE_URL=https://api.atria-asi.ai \
-ANTHROPIC_AUTH_TOKEN="$ATRIA_API_KEY" \
-claude --model Atria-Dawn-Preview
-```
+New installations already use `mode: multimodal`. If you previously used a text-only model, change `mode` in `skills/pptagent/config.yaml` to `multimodal` and start a fresh session. Confirm the agent can open a local image and describe it before asking it to review the deck.
 
-**Codex CLI** — merge the following into `~/.codex/config.toml`. Keep `model` and `model_provider` at the top level, before any section headers, and update existing entries rather than duplicating them:
-
-```toml
-model = "Atria-Dawn-Preview"
-model_provider = "atria"
-
-[model_providers.atria]
-name = "Atria"
-base_url = "https://api.atria-asi.ai/v1"
-env_key = "ATRIA_API_KEY"
-wire_api = "responses"
-```
-
-Then run `codex` from the same terminal. It uses Atria's Responses API and reads `ATRIA_API_KEY` from your environment.
-
-**OpenCode** — configure Atria through your normal OpenCode provider settings,
-then follow the [OpenCode setup guide](skills/pptagent/README.md#opencode-setup)
-to connect the visual review tools.
+If your client cannot pass images to the model, use the [Atria and external reviewer workflow](skills/pptagent/README.md#try-atria) instead.
 
 ### 3. Create your first presentation
 
-Send this request in your Atria-powered session:
+Send this request in your Sage session:
 
 ```text
 Use the pptagent skill to create a 6-slide presentation about how our
