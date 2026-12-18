@@ -66,17 +66,17 @@ def review_images(
                 "image_url": {"url": f"data:{mime};base64,{encoded}"},
             }
         )
-    body = json.dumps(
-        {
-            "model": settings["model"],
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": content},
-            ],
-            "temperature": 0,
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
+    options = {
+        "model": settings["model"],
+        "messages": [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": content},
+        ],
+        "temperature": 0,
+    }
+    if settings["max_completion_tokens"] is not None:
+        options["max_completion_tokens"] = settings["max_completion_tokens"]
+    body = json.dumps(options, ensure_ascii=False).encode("utf-8")
     request = urllib.request.Request(
         settings["base_url"] + "/chat/completions",
         data=body,
@@ -90,7 +90,13 @@ def review_images(
         request, timeout=settings["timeout_seconds"]
     ) as response:
         payload = json.loads(response.read().decode("utf-8"))
-    message = payload["choices"][0]["message"]["content"]
+    choice = payload["choices"][0]
+    if choice.get("finish_reason") == "length":
+        raise ValueError(
+            "Visual review reached the token limit. Increase visual.max_completion_tokens "
+            "if supported by the endpoint, or review fewer slides at a time."
+        )
+    message = choice["message"]["content"]
     if isinstance(message, list):
         message = "\n".join(
             str(item.get("text") or "") for item in message if isinstance(item, dict)
