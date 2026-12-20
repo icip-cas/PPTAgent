@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 from pptagent_runtime import core
-from pptagent_runtime.config import load_config
-from pptagent_runtime.visual import _parse_json, validate_review
+from pptagent_runtime.config import load_config, visual_settings
+from pptagent_runtime.visual import _parse_json, review_images, validate_review
 
 spec = importlib.util.spec_from_file_location("skill_cli", SCRIPTS / "pptagent.py")
 cli = importlib.util.module_from_spec(spec)
@@ -23,6 +25,50 @@ spec.loader.exec_module(cli)
 
 STRICT = {"delivery": {"mode": "strict"}}
 DRAFT = {"delivery": {"mode": "best-effort"}}
+
+
+class VisualBudgetTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(patch.dict(os.environ, VISUAL_API_KEY="test"))
+        self.urlopen = self.enterContext(patch("urllib.request.urlopen"))
+        self.response = self.urlopen.return_value.__enter__.return_value
+        self.visual = {"base_url": "https://example.invalid/v1", "model": "reviewer"}
+
+    def test_optional_request_budget(self) -> None:
+        review = {"verdict": "pass", "summary": "Looks good", "issues": []}
+        choice = {"message": {"content": json.dumps(review)}}
+        self.response.read.return_value = json.dumps({"choices": [choice]}).encode()
+        for options in (
+            {},
+            {"max_completion_tokens": None},
+            {"max_completion_tokens": 8192},
+        ):
+            with self.subTest(options=options):
+                result = review_images({"visual": self.visual | options}, [], "Review")
+                self.assertTrue(result["ok"])
+                body = json.loads(self.urlopen.call_args.args[0].data)
+                if options.get("max_completion_tokens") is None:
+                    self.assertNotIn("max_completion_tokens", body)
+                else:
+                    self.assertEqual(body["max_completion_tokens"], 8192)
+
+    def test_invalid_budgets(self) -> None:
+        for value in (True, 0, -1, 1.5, "8192"):
+            with (
+                self.subTest(value=value),
+                self.assertRaisesRegex(ValueError, "positive integer"),
+            ):
+                visual_settings({"visual": {"max_completion_tokens": value}})
+
+    def test_truncated_review(self) -> None:
+        for content in (None, '{"verdict":'):
+            choice = {"finish_reason": "length", "message": {"content": content}}
+            self.response.read.return_value = json.dumps({"choices": [choice]}).encode()
+            with (
+                self.subTest(content=content),
+                self.assertRaisesRegex(ValueError, "visual.max_completion_tokens"),
+            ):
+                review_images({"visual": self.visual}, [], "Review")
 
 
 class WorkflowTests(unittest.TestCase):
