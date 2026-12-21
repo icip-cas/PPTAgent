@@ -148,6 +148,8 @@ class PlaywrightConverter:
         try:
             for html, pdf in zip(sorted(html_files), pdf_files):
                 await page.goto(Path(html).resolve().as_uri(), wait_until="networkidle")
+                # A local script can still be building the slide at network idle.
+                await page.wait_for_load_state("load")
                 await page.pdf(path=pdf, **PDF_OPTIONS, **ASPECT_RATIOS[aspect_ratio])
         except Exception as e:
             error(f"Failed to convert HTML to PDF: {e}")
