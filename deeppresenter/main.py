@@ -200,6 +200,7 @@ class AgentLoop:
                         pptx_path,
                         aspect_ratio=request.powerpoint_type.value,
                         soft_parsing=soft_parsing,
+                        offline=self.config.offline_mode,
                     )
                 except Exception as e:
                     warning(
@@ -210,7 +211,9 @@ class AgentLoop:
                         str(e) + "\n" + traceback.format_exc()
                     )
                 finally:
-                    async with PlaywrightConverter() as pc:
+                    async with PlaywrightConverter(
+                        offline=self.config.offline_mode
+                    ) as pc:
                         await pc.convert_to_pdf(
                             list(slide_html_dir.glob("*.html")),
                             pptx_path.with_suffix(".pdf"),

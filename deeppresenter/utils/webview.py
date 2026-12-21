@@ -67,7 +67,8 @@ class PlaywrightConverter:
     _browser: Browser | None = None
     _lock = asyncio.Lock()
 
-    def __init__(self) -> None:
+    def __init__(self, *, offline: bool = False) -> None:
+        self.offline = offline
         self.context: BrowserContext | None = None
         self.page: Page | None = None
 
@@ -87,6 +88,7 @@ class PlaywrightConverter:
 
         self.context = await PlaywrightConverter._browser.new_context(
             user_agent=FAKE_UA.random,
+            offline=self.offline,
         )
         await self.context.add_init_script(ANTI_DETECTION)
         self.page = await self.context.new_page()
@@ -173,7 +175,9 @@ async def convert_html_to_pptx(
     output_pptx: Path | str | None = None,
     aspect_ratio: Literal["16:9", "4:3", "A1", "A2", "A3", "A4"] = "16:9",
     soft_parsing: bool = False,
-):
+    *,
+    offline: bool = False,
+) -> None:
     if not SCRIPT_PATH.exists():
         raise FileNotFoundError(f"html2pptx CLI not found at {SCRIPT_PATH}")
 
@@ -220,6 +224,8 @@ async def convert_html_to_pptx(
 
     if soft_parsing:
         cmd.append("--soft")
+    if offline:
+        cmd.append("--offline")
 
     process = await asyncio.create_subprocess_exec(
         *cmd,

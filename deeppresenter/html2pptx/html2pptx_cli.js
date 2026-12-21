@@ -42,7 +42,7 @@ const A4_LAYOUT = {
 };
 
 async function run() {
-  const args = minimist(process.argv.slice(2));
+  const args = minimist(process.argv.slice(2), { boolean: ["offline"] });
   const layout = args.layout || "auto";
   const outputFile = args.output;
   const validateOnly = Boolean(args.validate);
@@ -70,7 +70,7 @@ async function run() {
 
   if (!htmlFiles.length) {
     console.error(
-      "Usage: node html2pptx_cli.js --html_dir <dir> | --html <file> [--html <file2>] --output <file.pptx> --layout <auto|16:9|4:3|A1|A2|A3|A4> [--author <name>] [--title <title>] [--subject <subject>] [--company <company>] [--revision <rev>] [--validate] [--soft]"
+      "Usage: node html2pptx_cli.js --html_dir <dir> | --html <file> [--html <file2>] --output <file.pptx> --layout <auto|16:9|4:3|A1|A2|A3|A4> [--author <name>] [--title <title>] [--subject <subject>] [--company <company>] [--revision <rev>] [--validate] [--soft] [--offline]"
     );
     process.exit(1);
   }
@@ -114,7 +114,7 @@ async function run() {
   }
 
   for (const htmlFile of htmlFiles) {
-    await html2pptx(htmlFile, pptx, { soft: softMode });
+    await html2pptx(htmlFile, pptx, { soft: softMode, offline: args.offline });
   }
 
   if (!validateOnly) {
