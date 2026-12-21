@@ -21,6 +21,7 @@ from pptagent.model_utils import _get_lid_model
 mcp = FastMCP("DeepPresenter", lifespan=playwright_lifespan)
 CONFIG = DeepPresenterConfig.load_from_file(os.getenv("CONFIG_FILE"))
 LID_MODEL = _get_lid_model()
+OFFLINE_MODE = CONFIG.offline_mode or os.getenv("OFFLINE_MODE") == "1"
 REFLECTIVE_DESIGN = CONFIG.design_agent.is_multimodal and CONFIG.heavy_reflect
 
 
@@ -40,11 +41,13 @@ async def inspect_slide(
     assert html_path.is_file() and html_path.suffix == ".html", (
         f"HTML path {html_path} does not exist or is not an HTML file"
     )
-    await convert_html_to_pptx(html_path, aspect_ratio=aspect_ratio)
+    await convert_html_to_pptx(
+        html_path, aspect_ratio=aspect_ratio, offline=OFFLINE_MODE
+    )
 
     if REFLECTIVE_DESIGN:
         pdf_path = Path(tempfile.mkdtemp()) / "slide.pdf"
-        async with PlaywrightConverter() as converter:
+        async with PlaywrightConverter(offline=OFFLINE_MODE) as converter:
             image_dir = await converter.convert_to_pdf(
                 [html_path], pdf_path, aspect_ratio
             )

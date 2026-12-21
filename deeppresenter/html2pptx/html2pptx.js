@@ -2833,7 +2833,7 @@ async function extractSlideData(page) {
  * @returns {Promise<{slide, placeholders}>} Slide object and array of placeholder positions
  */
 async function html2pptx(htmlFile, pres, options = {}) {
-  const { slide = null, soft = false } = options;
+  const { slide = null, soft = false, offline = false } = options;
   const tmpDir = options.tmpDir || fs.mkdtempSync(path.join(os.tmpdir(), 'html2pptx-'));
 
   try {
@@ -2863,7 +2863,7 @@ async function html2pptx(htmlFile, pres, options = {}) {
     };
 
     try {
-      const page = await browser.newPage();
+      const page = await browser.newPage({ offline });
       page.setDefaultTimeout(TIMEOUT_MS);
       page.on('console', (msg) => {
         console.log(`Browser console: ${msg.text()}`);
