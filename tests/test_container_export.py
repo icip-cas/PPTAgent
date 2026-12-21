@@ -16,7 +16,7 @@ async def test_container_export(tmp_path, monkeypatch):
     source = tmp_path / "slide.html"
     source.write_text(
         '<html><body style="width:1280px;height:720px;margin:0">'
-        '<h1>Export 263</h1></body></html>'
+        "<h1>Export 263</h1></body></html>"
     )
     pdf = tmp_path / "preview.pdf"
     try:
