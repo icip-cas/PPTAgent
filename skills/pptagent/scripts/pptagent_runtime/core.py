@@ -256,21 +256,15 @@ def review_gaps(workspace: Path, files: list[Path]) -> list[str]:
 
 
 def pptx_info(path: Path) -> tuple[int, str]:
+    ns = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
     with zipfile.ZipFile(path) as archive:
         bad = archive.testzip()
         if bad:
             raise ValueError(f"corrupt PPTX member: {bad}")
-        count = len(
-            [
-                name
-                for name in archive.namelist()
-                if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)
-            ]
-        )
         root = ET.fromstring(archive.read("ppt/presentation.xml"))
-    size = root.find(
-        "{http://schemas.openxmlformats.org/presentationml/2006/main}sldSz"
-    )
+    slide_list = root.find(f"{ns}sldIdLst")
+    count = len(slide_list.findall(f"{ns}sldId")) if slide_list is not None else 0
+    size = root.find(f"{ns}sldSz")
     if size is None:
         raise ValueError("PPTX has no slide size")
     ratio = int(size.attrib["cx"]) / int(size.attrib["cy"])

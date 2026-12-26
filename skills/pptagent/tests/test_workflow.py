@@ -79,7 +79,7 @@ class WorkflowTests(unittest.TestCase):
             archive.writestr("ppt/slides/slide1.xml", "<slide/>")
             archive.writestr(
                 "ppt/presentation.xml",
-                '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:sldSz cx="12192000" cy="6858000"/></p:presentation>',
+                '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>',
             )
         state = core.load_state(self.workspace)
         state["build"] = {
@@ -204,6 +204,72 @@ class WorkflowTests(unittest.TestCase):
         (self.workspace / "slides/slide1.html").write_text("<p>Duplicate</p>")
         with self.assertRaisesRegex(ValueError, "unique"):
             core.slide_files(self.workspace)
+
+    def _write_deck_zip(
+        self, parts: dict[str, str], listed_rids: list[str]
+    ) -> Path:
+        sld_ids = "".join(
+            f'<p:sldId id="{255 + index}" r:id="{rid}"/>'
+            for index, rid in enumerate(listed_rids, start=1)
+        )
+        archive_path = self.workspace / "answer.pptx"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            for name, content in parts.items():
+                archive.writestr(name, content)
+            archive.writestr(
+                "ppt/presentation.xml",
+                f'<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst>{sld_ids}</p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>',
+            )
+        return archive_path
+
+    def test_pptx_info_ignores_unreferenced_slide_parts(self) -> None:
+        archive_path = self._write_deck_zip(
+            {
+                "ppt/slides/slide1.xml": "<slide/>",
+                "ppt/slides/slide2.xml": "<slide/>",
+                "ppt/slides/slide3.xml": "<slide/>",
+                "ppt/slides/slide4.xml": "<slide/>",
+            },
+            ["rId1", "rId2", "rId3"],
+        )
+        self.assertEqual(core.pptx_info(archive_path), (3, "16:9"))
+
+        (self.workspace / "task.json").write_text(
+            json.dumps({"slides": 3, "aspect_ratio": "16:9", "language": "en"})
+        )
+        report = core.finalize(self.workspace, DRAFT)
+        self.assertEqual(report["slides"], 3)
+        self.assertTrue(report["checks"]["pptx_structure"])
+
+    def test_pptx_info_counts_renamed_slide_parts(self) -> None:
+        rels = (
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/intro.xml"/>'
+            '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/>'
+            '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide3.xml"/>'
+            "</Relationships>"
+        )
+        archive_path = self._write_deck_zip(
+            {
+                "ppt/slides/intro.xml": "<slide/>",
+                "ppt/slides/slide2.xml": "<slide/>",
+                "ppt/slides/slide3.xml": "<slide/>",
+                "ppt/_rels/presentation.xml.rels": rels,
+            },
+            ["rId1", "rId2", "rId3"],
+        )
+        self.assertEqual(core.pptx_info(archive_path), (3, "16:9"))
+
+    def test_pptx_info_counts_listed_hidden_slides(self) -> None:
+        archive_path = self._write_deck_zip(
+            {
+                "ppt/slides/slide1.xml": "<slide/>",
+                "ppt/slides/slide2.xml": '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" show="0"/>',
+                "ppt/slides/slide3.xml": "<slide/>",
+            },
+            ["rId1", "rId2", "rId3"],
+        )
+        self.assertEqual(core.pptx_info(archive_path), (3, "16:9"))
 
 
 if __name__ == "__main__":
