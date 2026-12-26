@@ -205,9 +205,7 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unique"):
             core.slide_files(self.workspace)
 
-    def _write_deck_zip(
-        self, parts: dict[str, str], listed_rids: list[str]
-    ) -> Path:
+    def _write_deck_zip(self, parts: dict[str, str], listed_rids: list[str]) -> Path:
         sld_ids = "".join(
             f'<p:sldId id="{255 + index}" r:id="{rid}"/>'
             for index, rid in enumerate(listed_rids, start=1)
