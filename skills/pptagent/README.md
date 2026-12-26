@@ -383,7 +383,7 @@ The installed `pptagent` package includes the `deeppresenter.tools.any2markdown`
 | Setting | Use |
 | --- | --- |
 | `MINERU_API_KEY` | Hosted MinerU API token; obtain one from [MinerU](https://mineru.net/apiManage/docs). PDF files are uploaded to that service for parsing. |
-| `MINERU_API_URL` | Optional self-hosted parsing endpoint. The adapter posts a multipart `pdf` field and expects a ZIP of parsed files; use an endpoint matching that contract. |
+| `MINERU_API_URL` | Optional self-hosted parsing endpoint. The adapter posts a multipart `pdf` field and expects a ZIP of parsed files (one Markdown file, images under `images/`) within 5 minutes; use an endpoint matching that contract, such as the [ReadAnyDoc adapter](https://readanydoc.com/docs/guides/integrations/#pptagent). Credentials in the URL (`http://user:password@host`) are sent as basic auth. |
 
 Choose one: the hosted API key takes precedence if both are set. Without either setting, the conversion tool uses its standard MarkItDown fallback. You can also parse a document through MinerU separately and place the resulting Markdown and images in your task folder.
 
