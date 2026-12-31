@@ -53,6 +53,20 @@ from deeppresenter.utils.typings import (
 )
 
 
+def _claude_block(block: dict) -> dict:
+    if block["type"] != "image_url":
+        return block
+
+    url = block["image_url"]["url"]
+    if url.startswith("data:"):
+        header, _, data = url.partition(",")
+        media_type = header.removeprefix("data:").split(";")[0]
+        source = {"type": "base64", "media_type": media_type, "data": data}
+    else:
+        source = {"type": "url", "url": url}
+    return {"type": "image", "source": source}
+
+
 class Agent:
     def __init__(
         self,
@@ -295,17 +309,7 @@ class Agent:
                 if "gemini" in self.model.lower() or "qwen" in self.model.lower():
                     obs.role = Role.USER
                 if "claude" in self.model.lower():
-                    oai_b64 = obs.content[0]["image_url"]["url"]
-                    obs.content = [
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": oai_b64.split(";")[0].split(":")[1],
-                                "data": oai_b64.split(",")[1],
-                            },
-                        }
-                    ]
+                    obs.content = [_claude_block(block) for block in obs.content]
 
         self.chat_history.extend(observations)
 
