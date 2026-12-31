@@ -7,6 +7,7 @@ For more information, visit: https://github.com/icip-cas/PPTAgent
 """
 
 from deeppresenter import __version__
+
 __author__ = "Hao Zheng"
 __email__ = "wszh712811@gmail.com"
 
