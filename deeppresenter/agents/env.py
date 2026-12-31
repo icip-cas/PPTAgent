@@ -108,10 +108,27 @@ class AgentEnv:
         if self.async_mode:
             self._register_async_tools()
 
+    def _tool_text(self, text: str, name: str, arguments: dict | None) -> str:
+        if len(text) <= self.cutoff_len:
+            return text
+
+        truncated = text[: self.cutoff_len]
+        if "\n" in truncated:
+            truncated = truncated[: truncated.rfind("\n")]
+
+        if name == "read_file" and arguments and arguments.get("path"):
+            local_file = arguments["path"]
+        else:
+            local_file = self.workspace / f"{name}_{uuid.uuid4().hex[:12]}.txt"
+            local_file.write_text(text)
+        return truncated + CUTOFF_WARNING.format(
+            line=truncated.count("\n"), resource_id=str(local_file)
+        )
+
     async def tool_execute(
         self,
         tool_call: ToolCall,
-    ):
+    ) -> ChatMessage:
         start_time = time.time()
         arguments: dict | None = None
         try:
@@ -174,47 +191,23 @@ class AgentEnv:
         else:
             self.timing_dict[tool_call.function.name].success_count += 1
 
-        if len(result.content) != 1 or any(
-            c.type not in ["image", "text"] for c in result.content
+        name = tool_call.function.name
+        if not result.content or any(
+            c.type not in ("text", "image") for c in result.content
         ):
-            raise ValueError(
-                f"Only one text/image block is supported currently. While getting {result.content} from {tool_call.function.name}"
-            )
+            raise ValueError(f"Expected non-empty text/image content from {name}")
+
         content = []
-        block = result.content[0]
-        if block.type == "text":
-            if len(block.text) > self.cutoff_len:
-                truncated = block.text[: self.cutoff_len]
-                truncated = truncated[: truncated.rfind("\n")]
+        for block in result.content:
+            if block.type == "text":
+                text = self._tool_text(block.text, name, arguments)
+                content.append({"type": "text", "text": text})
+            elif block.type == "image":
+                url = block.data
+                if not url.startswith(("data:", "http://", "https://")):
+                    url = f"data:{block.mimeType};base64,{url}"
+                content.append({"type": "image_url", "image_url": {"url": url}})
 
-                # checking if we are reading from local file
-                if tool_call.function.name == "read_file":
-                    local_file = arguments["path"]
-                else:
-                    hash_id = uuid.uuid4().hex[:4]
-                    local_file = (
-                        self.workspace / f"{tool_call.function.name}_{hash_id}.txt"
-                    )
-                    local_file.write_text(block.text)
-
-                truncated += CUTOFF_WARNING.format(
-                    line=truncated.count("\n"), resource_id=str(local_file)
-                )
-                block.text = truncated
-
-            content.append(
-                {
-                    "type": "text",
-                    "text": block.text,
-                }
-            )
-        elif block.type == "image":
-            content.append(
-                {
-                    "type": "image_url",
-                    "image_url": {"url": block.data},
-                }
-            )
         msg = ChatMessage(
             role=Role.TOOL,
             content=content,
@@ -434,13 +427,24 @@ class AgentEnv:
             tasks = self._async_tool_tasks
             self._async_tool_tasks = {}
             results = await asyncio.gather(*tasks.values(), return_exceptions=True)
-            texts = [
-                f"`{task_id}` result:\n" + "\n".join(c.text for c in result.content)
-                for task_id, result in zip(tasks, results, strict=True)
-            ]
-            return CallToolResult(
-                content=[TextContent(text="\n\n".join(texts), type="text")],
-            )
+            content = []
+            failed = False
+            for task_id, result in zip(tasks, results, strict=True):
+                label = f"`{task_id}` result:"
+                content.append(
+                    TextContent(type="text", text=("\n" if content else "") + label)
+                )
+                if isinstance(result, BaseException):
+                    failed = True
+                    content.append(TextContent(type="text", text=str(result)))
+                else:
+                    failed |= result.isError
+                    content.extend(result.content)
+            # Preserve the original single transcript for text-only batches.
+            if all(block.type == "text" for block in content):
+                text = "\n".join(block.text for block in content)
+                content = [TextContent(type="text", text=text)]
+            return CallToolResult(content=content, isError=failed)
 
         self.register_tool(gather)
 
